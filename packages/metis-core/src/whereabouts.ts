@@ -26,7 +26,7 @@ export interface Whereabouts {
   runState: 'waiting' | 'running';
   /** Present when parked: what the run waits for, and (when the handler that
    *  parked said so) what the decision is about. */
-  waitingOn?: { signalType?: string; until?: string; nodeId?: string; details?: Record<string, unknown> };
+  waitingOn?: { signalType?: string; until?: string; nodeId?: string; parkedAt?: string; parkSequence?: number; details?: Record<string, unknown> };
   /** Present when actively working: the current step's label (or type). */
   atNode?: string;
 }
@@ -35,6 +35,16 @@ type LogRow = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function waitingOn(parked: LogRow): Whereabouts['waitingOn'] {
+  return {
+    signalType: typeof parked.signalType === 'string' && parked.signalType !== '' ? parked.signalType : undefined,
+    until: typeof parked.until === 'string' ? parked.until : undefined,
+    details: isRecord(parked.details) ? parked.details : undefined,
+    parkedAt: typeof parked.at === 'string' ? parked.at : undefined,
+    parkSequence: typeof parked.sequence === 'number' ? parked.sequence : undefined,
+  };
+}
 
 export function deriveWhereabouts(
   logs: LogRow[],
@@ -63,12 +73,7 @@ export function deriveWhereabouts(
   // accepted cloud job) - reading that as "resumed" hid every such run
   // behind "running" and left the review queue empty.
   const parked = latest('node.waiting', finished);
-  if (parked) {
-    const signalType = typeof parked.signalType === 'string' && parked.signalType !== '' ? parked.signalType : undefined;
-    const until = typeof parked.until === 'string' ? parked.until : undefined;
-    const details = isRecord(parked.details) ? parked.details : undefined;
-    return { runState: 'waiting', waitingOn: { signalType, until, details } };
-  }
+  if (parked) return { runState: 'waiting', waitingOn: waitingOn(parked) };
   const active = latest('node.started', finished);
   if (active) {
     const nodeId = String(active.nodeId ?? '');

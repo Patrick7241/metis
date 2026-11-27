@@ -38,12 +38,16 @@ export function DecisionModal({
   item,
   decision,
   busy,
+  error,
+  stale,
   onCancel,
   onConfirm,
 }: {
   item: ReviewItem;
   decision: 'approved' | 'rejected';
   busy: boolean;
+  error: boolean;
+  stale: boolean;
   onCancel(): void;
   onConfirm(reason: string): void;
 }) {
@@ -61,7 +65,7 @@ export function DecisionModal({
   }, []);
 
   return (
-    <Modal title={t(rejecting ? 'Reject this request' : 'Approve this request')} onClose={onCancel}>
+    <Modal title={t(rejecting ? 'Reject this request' : 'Approve this request')} onClose={onCancel} dismissible={!busy}>
       <div className="decision">
         <p className="decision-what">{item.title}</p>
         <p className="decision-where">
@@ -95,6 +99,7 @@ export function DecisionModal({
           className="decision-input"
           rows={3}
           value={reason}
+          readOnly={busy}
           placeholder={t(rejecting ? 'This will be recorded against the run' : 'Anything worth recording')}
           onChange={(event) => setReason(event.target.value)}
         />
@@ -102,6 +107,8 @@ export function DecisionModal({
         <p className="decision-note">
           {t('Recorded against the run as your decision, with your name and the time.')}
         </p>
+        {stale && !busy ? <p className="run-error" role="alert">{t('This approval request has changed. Close this dialog and check the queue.')}</p>
+          : error && <p className="run-error" role="alert">{t('That decision did not go through')}</p>}
 
         <div className="confirm-actions">
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
@@ -110,7 +117,7 @@ export function DecisionModal({
           <button
             type="button"
             className={`btn ${rejecting ? 'btn-danger' : 'btn-primary'}`}
-            disabled={busy || needsReason}
+            disabled={busy || needsReason || stale}
             title={needsReason ? t('A rejection needs a reason') : undefined}
             onClick={() => onConfirm(reason.trim())}
           >

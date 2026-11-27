@@ -30,12 +30,14 @@ export function Modal({
   onClose,
   children,
   wide,
+  dismissible = true,
 }: {
   title: string;
   onClose(): void;
   children: ReactNode;
   /** A code editor at 520px is not worth opening. */
   wide?: boolean;
+  dismissible?: boolean;
 }) {
   const { t } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
@@ -54,7 +56,7 @@ export function Modal({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        if (dismissible) onClose();
         return;
       }
       if (event.key !== 'Tab' || !panel.current) return;
@@ -76,10 +78,10 @@ export function Modal({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [dismissible, onClose]);
 
   return createPortal(
-    <div className="modal-overlay" onMouseDown={onClose}>
+    <div className="modal-overlay" onMouseDown={dismissible ? onClose : undefined}>
       <div
         className={`modal${wide ? ' modal-wide' : ''}`}
         role="dialog"
@@ -91,7 +93,7 @@ export function Modal({
       >
         <div className="modal-head">
           <h2 className="modal-title">{title}</h2>
-          <button type="button" className="modal-close" aria-label={t('Close')} onClick={onClose}>
+          <button type="button" className="modal-close" aria-label={t('Close')} onClick={onClose} disabled={!dismissible}>
             <Icon name="x" />
           </button>
         </div>

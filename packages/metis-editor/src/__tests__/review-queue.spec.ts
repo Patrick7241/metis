@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { describe, it, expect } from 'vitest';
-import { mayDecide, reviewQueue } from '../runs/review-queue.js';
+import { mayDecide, reviewKey, reviewQueue } from '../runs/review-queue.js';
 import { addableEntries, isLockedCapability } from '../builder/palette-entries.js';
 import type { CatalogueEntry, TemporalExecution, WaitingOn } from '../api.js';
 
@@ -83,6 +83,24 @@ describe('reviewQueue', () => {
   it('carries why a previous answer did not count', () => {
     const [item] = reviewQueue([run('exec-1', approval('Refund', { refused: 'Needs the admin role.' }))]);
     expect(item?.refused).toBe('Needs the admin role.');
+  });
+
+  it('sorts by the time the approval parked, not when its run started', () => {
+    const early = { ...approval('Early'), parkedAt: '2026-07-29T10:00:00.000Z' };
+    const late = { ...approval('Late'), parkedAt: '2026-07-29T11:00:00.000Z' };
+    const items = reviewQueue([run('old-run', late, '2026-07-28T09:00:00.000Z'), run('recent-run', early)]);
+    expect(items.map((item) => item.waitingSince)).toEqual([early.parkedAt, late.parkedAt]);
+  });
+
+  it('distinguishes an approval raised again on the same signal and the same signal on another run', () => {
+    const [first, other, reraised] = [
+      run('a', { ...approval('Refund'), parkSequence: 10 }),
+      run('b', { ...approval('Refund'), parkSequence: 10 }),
+      run('a', { ...approval('Refund'), parkSequence: 30 }),
+    ].map((row) => reviewQueue([row])[0]!);
+    expect(reviewKey(first!)).not.toBe(reviewKey(other!));
+    expect(reviewKey(first!)).not.toBe(reviewKey(reraised!));
+    expect(reviewKey(first!)).toBe(reviewKey({ ...first! }));
   });
 });
 

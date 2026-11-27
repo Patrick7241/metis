@@ -103,7 +103,7 @@ export interface TemporalExecution {
 
 /** What a parked run waits for. `details` is whatever the step that parked
  *  put there: for an approval, the request a reviewer decides on. */
-export type WaitingOn = { signalType?: string; until?: string; details?: Record<string, unknown> };
+export type WaitingOn = { signalType?: string; until?: string; details?: Record<string, unknown>; parkedAt?: string; parkSequence?: number };
 
 /**
  * The subset of JSON Schema the inspector reads, plus the Helix widget

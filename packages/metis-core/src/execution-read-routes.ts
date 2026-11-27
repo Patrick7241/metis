@@ -23,8 +23,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { Session } from '@mindlynx/metis-ports';
 import type { WorkflowStore } from '@mindlynx/metis-data-gateway';
+import { registerReviewHistoryRoute } from './review-history-route.js';
 
 export function registerExecutionReadRoutes(app: FastifyInstance, store: WorkflowStore): void {
+  registerReviewHistoryRoute(app, store);
   app.get('/api/executions', async (request, reply) => {
     const session = request.session as Session;
     const query = request.query as { workflowId?: string; status?: string; limit?: string; cursor?: string };

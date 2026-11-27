@@ -61,6 +61,8 @@ describe('deriveWhereabouts (where a running execution genuinely is)', () => {
         nodeId: 'n2',
         event: 'workflow.node.waiting',
         signalType: 'approval:n2',
+        at: '2026-10-01T09:00:00.000Z',
+        sequence: 20,
         details: { kind: 'approval', title: 'Refund order 4182' },
       },
     ];
@@ -69,6 +71,8 @@ describe('deriveWhereabouts (where a running execution genuinely is)', () => {
       waitingOn: {
         signalType: 'approval:n2',
         until: undefined,
+        parkedAt: '2026-10-01T09:00:00.000Z',
+        parkSequence: 20,
         details: { kind: 'approval', title: 'Refund order 4182' },
       },
     });

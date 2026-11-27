@@ -427,6 +427,31 @@ await store.appendExecutionLog({
   at: '2026-05-01T09:00:01.000Z',
 });
 
+// A recorded decision that is no longer in Temporal visibility.
+const reviewed = { tenantId: 't1', executionId: 'exec_seeded_reviewed' };
+await store.writeExecutionMeta({
+  ...reviewed,
+  workflowId: 'wf-runs-demo',
+  status: 'completed',
+  startTime: '2026-05-02T09:00:00.000Z',
+});
+await store.appendExecutionLog({
+  ...reviewed,
+  sequence: 10,
+  nodeId: 'node-review',
+  nodeType: 'approval',
+  event: 'workflow.node.waiting',
+  details: { kind: 'approval', title: 'Refund order 3920' },
+});
+await store.appendExecutionLog({
+  ...reviewed,
+  sequence: 22,
+  nodeId: 'node-review',
+  nodeType: 'approval',
+  event: 'workflow.node.completed',
+  output: { decision: 'rejected', approver: 'jeremy', reason: 'Duplicate claim', at: '2026-05-02T09:00:03.000Z' },
+});
+
 // A DEGRADED run: cloud was chosen, the gateway was unreachable, the step
 // ran here instead - the run itself still completed (degraded is a
 // modifier, never a failure). Feeds the banner/badge/row-icon/receipt UI.

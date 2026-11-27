@@ -22,7 +22,7 @@
  * for. Deep-linkable from the Operate board (Temporal's workflowId IS the
  * Metis executionId).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { api, ApiError, type ExecutionDetail, type ExecutionInsight } from '../api.js';
 import { statusText, useI18n, type Translate } from '../i18n.js';
@@ -124,10 +124,21 @@ function ExecutionDetailPage({ executionId }: { executionId?: string }) {
   const backPath = backTo.split('?')[0];
   let backLabel = t('Back to Operate');
   if (backTo === '/') backLabel = t('Back to Overview');
-  else if (backTo === '/reviews') backLabel = t('Back to Reviews');
+  else if (backPath === '/reviews') backLabel = t('Back to Reviews');
   else if (backPath === '/workflows') backLabel = t('Back to workflows');
   else if (backPath?.startsWith('/workflows/')) backLabel = t(backPath.endsWith('/edit') ? 'Back to builder' : 'Back to runs');
   const back = <Link className="btn" to={backTo} state={origin?.fromState}>{backLabel}</Link>;
+  // Keep Back in the same corner before and after the detail arrives. Moving
+  // it out of the loading card could land a click on View on canvas instead.
+  const header = (actions?: ReactNode) => (
+    <div className="page-head">
+      <div>
+        <h1 className="page-title">{insight?.workflowName ?? t('Run detail')}</h1>
+        <p className="exec-id mono">{executionId}</p>
+      </div>
+      <div className="exec-actions">{actions}{back}</div>
+    </div>
+  );
 
   const refresh = () => {
     setError(undefined);
@@ -156,11 +167,12 @@ function ExecutionDetailPage({ executionId }: { executionId?: string }) {
   }, [executionId, refreshKey]);
 
   const retry = <button type="button" className="btn btn-sm" onClick={refresh}>{t('Retry')}</button>;
-  if (!detail) return <main className="shell-main" aria-label={t('Execution detail')}>
-    <div className="empty-card">
+  if (!detail) return <main className="shell-main exec-page" aria-label={t('Execution detail')}>
+    {header()}
+    <div className="empty-card exec-load-state">
       {error ? <p role="alert">{t(error === 'missing' ? 'No stored detail for this run.' : 'Could not load this run.')}</p>
         : <p role="status">{t('Loading…')}</p>}
-      <div className="exec-actions">{back}{error && retry}</div>
+      {error && retry}
     </div>
   </main>;
 
@@ -181,12 +193,8 @@ function ExecutionDetailPage({ executionId }: { executionId?: string }) {
 
   return (
     <main className="shell-main exec-page" aria-label={t('Execution detail')}>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">{insight?.workflowName ?? t('Run detail')}</h1>
-          <p className="exec-id mono">{meta.executionId}</p>
-        </div>
-        <div className="exec-actions">
+      {header(
+        <>
           <Link
             className="btn"
             to={`/workflows/${encodeURIComponent(String(meta.workflowId))}/edit?run=${encodeURIComponent(meta.executionId)}`}
@@ -196,9 +204,8 @@ function ExecutionDetailPage({ executionId }: { executionId?: string }) {
           <button type="button" className="btn" onClick={download}>
             {t('Download JSON')}
           </button>
-          {back}
-        </div>
-      </div>
+        </>,
+      )}
       {error && <div className="console-notice run-error" role="alert">{t('Could not refresh this run. Showing the last loaded data.')}{retry}</div>}
       <div className="exec-meta">
         <span className={`status status-${meta.status}`}>{statusText(meta.status, t)}</span>

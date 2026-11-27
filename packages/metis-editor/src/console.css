@@ -357,8 +357,24 @@
 .approval-table .review-fields dd { overflow-wrap: anywhere; }
 .approval-table .review-actions { display: table-cell; white-space: normal; }
 .review-actions .btn { margin: 2px 4px 2px 0; }
+.review-nav { align-self: flex-start; }
+.review-nav .conn-tab { text-decoration: none; }
+.review-notice {
+  display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle);
+  background: var(--surface-base); border-radius: var(--radius-md); font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.review-notice p { margin: 0; }
+.review-history-message { margin: var(--space-4); }
+.approval-panel .console-panel-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+.approval-table .review-run, .review-history-table td { overflow-wrap: anywhere; }
+.review-reason { white-space: pre-wrap; }
+.exec-load-state { margin-top: var(--space-4); }
 
 @media (max-width: 780px) {
+  .exec-page .page-head { align-items: stretch; flex-direction: column; }
+  .exec-page .page-head .exec-actions { flex-wrap: wrap; justify-content: flex-end; }
   .explorer-filters, .run-search { padding-inline: var(--space-3); }
   .run-search { display: grid; grid-template-columns: minmax(96px, 35%) minmax(0, 1fr) auto; }
   .run-search > select { max-width: 100%; min-width: 0; padding-left: 7px; }
@@ -400,6 +416,7 @@
   .approval-table .review-actions { display: flex; flex-wrap: wrap; }
   .review-actions .btn { min-height: 36px; }
   .approval-table .review-wait { text-align: right; }
+  .review-history-table .review-outcome { grid-column: 1 / -1; }
 }
 
 @media (max-width: 340px) {

@@ -37,6 +37,7 @@ export interface ReviewField {
 
 export interface ReviewItem {
   executionId: string;
+  runId?: string;
   workflowName: string;
   /** The signal the decision is posted back on (from the run, not guessed). */
   signalType: string;
@@ -50,7 +51,13 @@ export interface ReviewItem {
   refused?: string;
   /** When the SLA runs out. */
   until?: string;
-  startTime?: string;
+  waitingSince?: string;
+  parkSequence?: number;
+}
+
+/** One park, not just one signal name: a refusal may raise the same request again. */
+export function reviewKey(item: ReviewItem): string {
+  return JSON.stringify([item.executionId, item.runId, item.signalType, item.parkSequence, item.until, item.waitingSince]);
 }
 
 function asText(value: unknown): string {
@@ -76,6 +83,7 @@ function reviewOf(row: TemporalExecution): ReviewItem | undefined {
   if (!waiting?.signalType) return undefined;
   return {
     executionId: row.workflowId,
+    runId: row.runId,
     workflowName: row.workflowName ?? row.workflowId,
     signalType: waiting.signalType,
     title: asText(details.title) || 'Approval',
@@ -84,7 +92,8 @@ function reviewOf(row: TemporalExecution): ReviewItem | undefined {
     escalated: details.escalated === true,
     refused: typeof details.refused === 'string' ? details.refused : undefined,
     until: waiting.until,
-    startTime: row.startTime,
+    waitingSince: waiting.parkedAt ?? row.startTime,
+    parkSequence: waiting.parkSequence,
   };
 }
 
@@ -93,7 +102,7 @@ export function reviewQueue(rows: TemporalExecution[]): ReviewItem[] {
   const items = rows.map(reviewOf).filter((item): item is ReviewItem => item !== undefined);
   return items.sort((a, b) => {
     if (a.escalated !== b.escalated) return a.escalated ? -1 : 1;
-    return (a.startTime ?? '').localeCompare(b.startTime ?? '');
+    return (a.waitingSince ?? '').localeCompare(b.waitingSince ?? '');
   });
 }
 
