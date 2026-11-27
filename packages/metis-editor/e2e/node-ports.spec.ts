@@ -69,7 +69,7 @@ test('the hover "+" adds and connects the next step', async ({ page }) => {
 
 test('a newly added step lands on-screen, not off in the void', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/onscreen-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Webhook Start/);
 
   const canvas = await page.locator('.builder-canvas').boundingBox();

@@ -60,7 +60,7 @@ test('New workflow starts from an empty canvas, even after another was open', as
 
 test('Save draft and Publish each raise a toast and move the status chip', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/lifecycle-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Webhook Start/);
 
   // Save draft -> toast, still a draft.
@@ -99,7 +99,7 @@ test('create a workflow from scratch: New, add a step, save, it appears in the l
 
 test('Run executes a single action step without needing a trigger', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/run-action/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   // Run executes the graph once, in place - a lone action node must not be
   // rejected as an invalid definition (that rule is only for Publish), and Run
@@ -117,7 +117,7 @@ test('Publish on a triggerless graph explains it needs a trigger, and stays a dr
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/publish-notrigger/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.locator('.toast-error', { hasText: /trigger/i })).toBeVisible();
@@ -127,8 +127,47 @@ test('Publish on a triggerless graph explains it needs a trigger, and stays a dr
 test('the builder carries its own theme toggle', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('metis-theme', 'dark'));
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/theme-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
   await page.getByRole('button', { name: 'Switch color theme' }).click();
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
+});
+
+test('a missing workflow does not turn into a new draft', async ({ page }) => {
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/workflows/wf-deleted-for-test/edit');
+  await expect(page.getByRole('alert')).toHaveText('This workflow is no longer available.');
+  await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Workflows', exact: true }).click();
+  await expect(page).toHaveURL(/\/workflows$/);
+});
+
+test('the builder can retry a failed definition load without creating another workflow', async ({ page }) => {
+  await login(page);
+  const { id } = await seedWorkflow(page);
+  await page.route(`**/api/workflows/${id}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
+  await expect(page.getByRole('alert')).toHaveText('Could not open this workflow.');
+  await expect(page.getByRole('button', { name: 'Add step' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('textbox', { name: 'Workflow name' })).toHaveValue('Seeded flow');
+  await expect(page.locator('.metis-node')).toHaveCount(2);
+  await expect(page).toHaveURL(new RegExp(`/workflows/${id}/edit$`));
+});
+
+test('the mobile builder keeps its actions in view and removes the first-step hint after use', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  const guide = page.getByRole('heading', { name: 'Start with one step' });
+  await expect(guide).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await addStep(page, /Webhook Start/);
+  await expect(guide).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+  for (const action of ['Save draft', 'Run', 'Publish']) {
+    await expect(page.getByRole('button', { name: action, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

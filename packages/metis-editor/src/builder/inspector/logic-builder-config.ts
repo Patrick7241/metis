@@ -23,6 +23,8 @@
  * and seeding turns it back into a string for the input.
  */
 
+import type { Message } from '../../i18n.js';
+
 export type GroupOp = 'AND' | 'OR' | 'NOT';
 
 export interface LeafPredicate {
@@ -37,7 +39,7 @@ export interface PredicateNode {
 }
 
 /** The logic engine's 11 leaf operators (nodes/logic.ts), with Helix labels. */
-export const LEAF_OPERATORS: { value: string; label: string }[] = [
+export const LEAF_OPERATORS: { value: string; label: Message }[] = [
   { value: 'eq', label: '= equals' },
   { value: 'neq', label: '≠ not equals' },
   { value: 'gt', label: '> greater than' },

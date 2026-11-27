@@ -37,7 +37,7 @@ test('the sidebar navigates the app surfaces and marks the active one', async ({
   await expect(sidebar).toBeVisible();
 
   // Overview is home; its nav item is active on landing.
-  await expect(page.locator('.nav-item.on')).toHaveText(/Overview/);
+  await expect(sidebar.locator('.side-nav .nav-item.on')).toHaveText(/Overview/);
 
   for (const [label, path, anchor] of [
     ['Workflows', '/workflows', 'h1.page-title'],
@@ -46,7 +46,7 @@ test('the sidebar navigates the app surfaces and marks the active one', async ({
   ] as const) {
     await sidebar.getByRole('link', { name: label }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    await expect(page.locator('.nav-item.on')).toHaveText(new RegExp(label));
+    await expect(sidebar.locator('.side-nav .nav-item.on')).toHaveText(new RegExp(label));
     await expect(page.locator(anchor).first()).toBeVisible();
   }
 
@@ -58,13 +58,13 @@ test('the sidebar navigates the app surfaces and marks the active one', async ({
 
 test('the builder renders full-screen without the sidebar', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/nav-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await expect(page.locator('.sidebar')).toHaveCount(0);
 });
 
 test('the builder back arrow returns to the workflows list', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/back-nav/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('link', { name: 'Back to workflows' }).click();
   await expect(page).toHaveURL(/\/workflows$/);
   await expect(page.locator('h1.page-title')).toHaveText('Workflows');
@@ -80,5 +80,24 @@ test('the sidebar becomes a bottom bar at mobile width', async ({ browser }) => 
   await expect(page.locator('.side-nav')).toBeVisible();
   await page.locator('.side-nav').getByRole('link', { name: 'Operate' }).click();
   await expect(page).toHaveURL(/\/operate$/);
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await expect(page.locator('.side-nav').getByRole('link', { name: 'Connectors' })).toBeHidden();
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  const language = page.getByRole('button', { name: 'Language: English' });
+  await language.click();
+  const english = page.getByRole('menuitemradio', { name: 'English' });
+  await expect(english).toBeInViewport({ ratio: 1 });
+  await expect(english).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(language).toBeFocused();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await page.getByRole('link', { name: 'Connectors' }).click();
+  await expect(page).toHaveURL(/\/connectors$/);
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
   await context.close();
 });

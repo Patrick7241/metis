@@ -23,11 +23,11 @@
 import { useEffect, useState } from 'react';
 import { api, type ExecutionSummary, type RunLog, type WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { statusText, useI18n, type Locale } from '../../i18n.js';
 
-function shortTime(iso?: string): string {
+function shortTime(locale: Locale, iso?: string): string {
   if (!iso) return '';
-  // Trim to minute precision without a date library: "2026-07-04 11:58".
-  return iso.replace('T', ' ').slice(0, 16);
+  return new Date(iso).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
 }
 
 function stringify(value: unknown): string {
@@ -40,6 +40,7 @@ function stringify(value: unknown): string {
 }
 
 function Row({ execution, nodeId }: { execution: ExecutionSummary; nodeId: string }) {
+  const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [logs, setLogs] = useState<RunLog[]>();
   const [loading, setLoading] = useState(false);
@@ -64,14 +65,14 @@ function Row({ execution, nodeId }: { execution: ExecutionSummary; nodeId: strin
     <div className={`hist-row${open ? ' open' : ''}`}>
       <button type="button" className="hist-head" aria-expanded={open} onClick={toggle}>
         <span className={`run-dot status-${execution.status}`} aria-hidden="true" />
-        <span className="hist-status">{execution.status}</span>
-        <span className="hist-time mono">{shortTime(execution.startTime)}</span>
+        <span className="hist-status">{statusText(execution.status, t)}</span>
+        <span className="hist-time mono">{shortTime(locale, execution.startTime)}</span>
       </button>
       {open && (
         <div className="hist-body">
-          {loading && <p className="help">Loading</p>}
+          {loading && <p className="help">{t('Loading')}</p>}
           {logs && logs.length === 0 && !loading && (
-            <p className="help">This step did not run in that pass.</p>
+            <p className="help">{t('This step did not run in that pass.')}</p>
           )}
           {logs?.map((log, index) => (
             <div className="hist-log" key={index}>
@@ -91,10 +92,11 @@ function Row({ execution, nodeId }: { execution: ExecutionSummary; nodeId: strin
 }
 
 export function HistoryTab({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const workflowId = flow.workflowId;
   const [executions, setExecutions] = useState<ExecutionSummary[]>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     if (!workflowId) {
@@ -108,7 +110,7 @@ export function HistoryTab({ node }: { node: WorkflowNode }) {
         if (live) setExecutions(page.items);
       })
       .catch(() => {
-        if (live) setError('Could not load run history.');
+        if (live) setError(true);
       });
     return () => {
       live = false;
@@ -116,20 +118,20 @@ export function HistoryTab({ node }: { node: WorkflowNode }) {
   }, [workflowId]);
 
   if (!workflowId) {
-    return <p className="ins-placeholder">Save and run the workflow to see its history here.</p>;
+    return <p className="ins-placeholder">{t('Save and run the workflow to see its history here.')}</p>;
   }
   if (error) {
     return (
       <p className="field-error" role="alert">
-        {error}
+        {t('Could not load run history.')}
       </p>
     );
   }
   if (!executions) {
-    return <p className="help">Loading</p>;
+    return <p className="help">{t('Loading')}</p>;
   }
   if (executions.length === 0) {
-    return <p className="ins-placeholder">No runs yet. Use the Test tab to try this step.</p>;
+    return <p className="ins-placeholder">{t('No runs yet. Use the Test tab to try this step.')}</p>;
   }
 
   return (

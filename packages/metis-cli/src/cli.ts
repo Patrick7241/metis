@@ -36,7 +36,7 @@ import {
 import { describeAge, editorFreshness } from './editor-freshness.js';
 import { parseFlags, buildTriggerInput, formatTriggerList } from './triggers.js';
 import { buildWebhookInput, formatWebhookList } from './webhooks.js';
-import { assertServableSecret } from './seed-users.js';
+import { assertServableSecret, resolveLocalAdminSecret } from './seed-users.js';
 
 export const HELP_TEXT = `metis: the open-source workflow engine
 
@@ -247,17 +247,19 @@ export async function cmdUp(context: CliContext): Promise<number> {
   // an orphaned child.
   assertServableSecret(process.env);
   const config = loadConfig(context.cwd);
+  const host = bindHost(process.env);
+  const localAdminSecret = resolveLocalAdminSecret(process.env, host);
   const runtime = new MetisRuntime(runtimeOptions(context, config));
   await runtime.start();
   const seeded = await syncCatalogueConnectors(runtime.connectors);
   context.stdout(`Catalogue in sync: ${seeded.seeded} connectors.`);
   const editor = editorDir(context.cwd);
-  const app = await buildControlServer({ runtime, editorDir: editor });
-  const host = bindHost(process.env);
+  const app = await buildControlServer({ runtime, editorDir: editor, localAdminSecret });
   await app.listen({ port: config.ports.editor, host });
   // After listen: the second loopback binding does not exist before it, and the
   // hub has to cover every address the app answers on.
   const hub = await attachRealtime(app, runtime);
+  if (localAdminSecret) context.stdout(`Local admin auto sign-in: http://127.0.0.1:${config.ports.editor}`);
   if (host !== '127.0.0.1' && host !== 'localhost') {
     context.stdout(
       `Listening on ${host}: reachable from other machines. Anyone who can reach `

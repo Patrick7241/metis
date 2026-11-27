@@ -20,10 +20,11 @@
  */
 import { type ConnectorDef } from '../api.js';
 import { credentialFields } from './credential-fields.js';
+import type { Message } from '../i18n.js';
 
 export type ConnClass = 'service' | 'rest' | 'client_credentials' | 'database';
 
-export const CLASSES: { key: ConnClass; label: string; hint: string }[] = [
+export const CLASSES: { key: ConnClass; label: Message; hint: Message }[] = [
   { key: 'service', label: 'A service', hint: 'A known app: GitHub, Stripe, Slack…' },
   { key: 'rest', label: 'API / REST', hint: 'Any HTTP API with a base URL + key.' },
   { key: 'client_credentials', label: 'Machine-to-machine', hint: 'OAuth2 client credentials.' },

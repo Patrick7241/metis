@@ -23,6 +23,7 @@
 import { useMemo, useState } from 'react';
 import type { WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import { inferSampleOutputs, outputsFromRows } from './sample-outputs.js';
 
 /** Trigger types whose runtime payload comes from the request body. */
@@ -45,6 +46,7 @@ function declaredKeys(node: WorkflowNode): string[] {
 }
 
 export function SampleRequest({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const prefix = node.type.toLowerCase() === 'webhookconfig' ? 'body.' : '';
   const [sample, setSample] = useState('');
@@ -61,10 +63,10 @@ export function SampleRequest({ node }: { node: WorkflowNode }) {
   return (
     <div className="sample-req" data-testid="sample-request">
       <p className="io-hint">
-        Paste an example request. Its fields become variables the next steps can use.
+        {t('Paste an example request. Its fields become variables the next steps can use.')}
       </p>
       <div className="field">
-        <label htmlFor="sample-req-input">Example body (JSON)</label>
+        <label htmlFor="sample-req-input">{t('Example body (JSON)')}</label>
         <textarea
           id="sample-req-input"
           className="mono"
@@ -77,12 +79,12 @@ export function SampleRequest({ node }: { node: WorkflowNode }) {
         />
         {error && (
           <div className="field-error" id={errId} role="alert">
-            {error}
+            {t(error)}
           </div>
         )}
       </div>
       {rows.length > 0 && (
-        <ul className="sample-preview" aria-label="Detected fields">
+        <ul className="sample-preview" aria-label={t('Detected fields')}>
           {rows.map((row) => (
             <li key={row.key}>
               <span className="ref-name">{row.key}</span>
@@ -93,17 +95,17 @@ export function SampleRequest({ node }: { node: WorkflowNode }) {
       )}
       <div className="sample-actions">
         <button type="button" className="btn-ghost" disabled={rows.length === 0} onClick={apply}>
-          Use these fields
+          {t('Use these fields')}
         </button>
         {applied.length > 0 && (
           <button type="button" className="btn-ghost" onClick={clear}>
-            Clear {applied.length}
+            {t('Clear {count}', { count: applied.length })}
           </button>
         )}
       </div>
       {applied.length > 0 && (
         <p className="io-hint" data-testid="sample-applied">
-          Declared: {applied.join(', ')}
+          {t('Declared: {fields}', { fields: applied.join(', ') })}
         </p>
       )}
     </div>

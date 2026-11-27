@@ -169,7 +169,7 @@ test('a connected service can be picked by a typed node', async ({ page }) => {
   await modal.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('.conn-card', { hasText: 'GitHub Nodes' })).toHaveCount(1);
 
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-github-conn/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /GitHub/);
   await page.locator('.metis-node').first().click();
   const sel = page.locator('.inspector .connector-picker #conn-conn');

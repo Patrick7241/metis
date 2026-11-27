@@ -25,15 +25,17 @@
  */
 import { type RunLog } from '../api.js';
 import { Icon } from '../ui/Icon.js';
+import { useI18n, type Locale } from '../i18n.js';
 
-const timeOf = (iso?: string): string => {
+const timeOf = (locale: Locale, iso?: string): string => {
   if (!iso) return '';
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('en-GB');
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(locale);
 };
 
 /** The consent receipt (event workflow.cloud.routing, sequence 1). */
 function ConsentReceipt({ log }: { log: RunLog }) {
+  const { locale, t } = useI18n();
   const allowed = log.decision === 'allowed';
   return (
     <div className={`audit-row${allowed ? '' : ' kept'}`} role="note">
@@ -41,19 +43,20 @@ function ConsentReceipt({ log }: { log: RunLog }) {
       <span>
         {allowed ? (
           <>
-            <b>You allowed cloud processing for this workflow</b>
-            {log.scope !== 'run' && <> {'·'} for all future runs</>}
+            <b>{t('You allowed cloud processing for this workflow')}</b>
+            {log.scope !== 'run' && <> · {t('for all future runs')}</>}
           </>
         ) : (
-          <b>You kept this workflow on this computer</b>
+          <b>{t('You kept this workflow on this computer')}</b>
         )}
       </span>
-      <span className="when mono">{timeOf(log.at)}</span>
+      <span className="when mono">{timeOf(locale, log.at)}</span>
     </div>
   );
 }
 
 export function RunTimeline({ logs }: { logs: RunLog[] }) {
+  const { t } = useI18n();
   const receipt = logs.find((log) => log.event === 'workflow.cloud.routing');
   return (
     <>
@@ -69,15 +72,15 @@ export function RunTimeline({ logs }: { logs: RunLog[] }) {
           <strong>{log.nodeId ?? 'run'}</strong> {log.event}{' '}
           <span className="mono">{log.at ?? ''}</span>
           {log.binding === 'local-degraded' && (
-            <span className="step-tag">Ran here instead</span>
+            <span className="step-tag">{t('Ran here instead')}</span>
           )}
           {/* Named, because two rows for one step otherwise read as a bug in
               the viewer rather than as the step having run twice. */}
           {(log.activityAttempt ?? 1) > 1 && (
-            <span className="step-tag">Attempt {log.activityAttempt}</span>
+            <span className="step-tag">{t('Attempt {count}', { count: log.activityAttempt ?? 1 })}</span>
           )}
           {(log.attempts ?? 1) > 1 && (
-            <span className="step-attempts">{log.attempts} attempts</span>
+            <span className="step-attempts">{t('{count} attempts', { count: log.attempts ?? 1 })}</span>
           )}
           {log.error?.message && <div className="step-error">{log.error.message}</div>}
           {log.output !== undefined && (

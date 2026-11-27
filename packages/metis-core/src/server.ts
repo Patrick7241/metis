@@ -40,6 +40,7 @@ import type {
 import { getCatalogue, listAllConnectors } from '@mindlynx/metis-catalogue';
 import { EntitlementsShim } from './entitlements.js';
 import { LoginRateLimit, type LoginLimitPolicy } from './login-rate-limit.js';
+import { registerLocalAdminLogin } from './local-admin-login.js';
 import { registerErrorHandler } from './error-handler.js';
 import { registerWorkflowRoutes } from './workflow-routes.js';
 import { registerAuditRoutes } from './audit-routes.js';
@@ -103,6 +104,8 @@ export interface CoreDependencies {
   /** Failed-sign-in throttle for POST /api/auth/login. Defaults to
    *  DEFAULT_LOGIN_LIMIT; the CLI passes metis.config.json's `auth`. */
   loginLimit?: LoginLimitPolicy;
+  /** Explicitly supplied only by the loopback-only CLI. Never sent to the editor. */
+  localAdminSecret?: string;
   /** OAuth provider config; defaults to well-known providers + env clients. */
   oauth?: OAuthConfig;
   /** The Helix uplift surface (offers/entitlements/account-connect).
@@ -145,6 +148,7 @@ export function buildCoreServer(deps: CoreDependencies): FastifyInstance {
   }
 
   const loginLimit = new LoginRateLimit(deps.loginLimit);
+  if (deps.localAdminSecret) registerLocalAdminLogin(app, deps, deps.localAdminSecret);
 
   app.post('/api/auth/login', async (request, reply) => {
     const parsed = loginBody.safeParse(request.body);

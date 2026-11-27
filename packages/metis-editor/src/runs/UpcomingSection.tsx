@@ -16,6 +16,7 @@
 
 /** Upcoming: the executions that are GOING to run (schedule fire times). */
 import { timeUntil } from './format.js';
+import { useI18n } from '../i18n.js';
 
 export interface UpcomingEntry {
   when: string;
@@ -24,21 +25,22 @@ export interface UpcomingEntry {
 }
 
 export function UpcomingSection({ entries, now }: { entries: UpcomingEntry[]; now: number }) {
+  const { locale, t } = useI18n();
   if (entries.length === 0) return null;
   return (
-    <section aria-label="Upcoming runs" className="operate-upcoming">
-      <h2 className="op-section-title">Upcoming - scheduled to run</h2>
+    <section aria-label={t('Upcoming runs')} className="operate-upcoming">
+      <h2 className="op-section-title">{t('Upcoming - scheduled to run')}</h2>
       <div className="upcoming-list">
         {entries.map((entry) => (
           <div className="upcoming-item" key={`${entry.label}-${entry.when}`}>
             <span className="upcoming-when" title={entry.when}>
-              {timeUntil(entry.when, now)}
+              {timeUntil(entry.when, now, locale)}
             </span>
             <span className="upcoming-what">
               <span>{entry.label}</span>
               {entry.cron && <span className="runs-sub mono">{entry.cron}</span>}
             </span>
-            <span className="upcoming-at">{new Date(entry.when).toLocaleString()}</span>
+            <span className="upcoming-at">{new Date(entry.when).toLocaleString(locale)}</span>
           </div>
         ))}
       </div>

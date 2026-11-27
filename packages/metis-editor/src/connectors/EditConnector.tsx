@@ -26,6 +26,7 @@ import { CredentialInputs } from './CredentialInputs.js';
 import { credentialFields, fieldsForScheme } from './credential-fields.js';
 import { useConnectionTest } from './health.js';
 import { TestRow } from './TestRow.js';
+import { useI18n } from '../i18n.js';
 
 export function EditConnector({
   connection,
@@ -38,12 +39,13 @@ export function EditConnector({
   onSaved(): void;
   onCancel(): void;
 }) {
+  const { t } = useI18n();
   const fields = connector ? credentialFields(connector) : fieldsForScheme(connection.authScheme);
   const [name, setName] = useState(connection.name);
   const [values, setValues] = useState<Record<string, string>>({});
   const [original, setOriginal] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
   const { health, test } = useConnectionTest();
 
   // Pre-fill the NON-SECRET fields (publishable key, host, port, ...) with their
@@ -83,7 +85,7 @@ export function EditConnector({
 
   const save = async () => {
     setBusy(true);
-    setError(undefined);
+    setError(false);
     try {
       // Only the fields the user actually changed (merged server-side): a typed
       // secret, or a non-secret whose value differs from what was loaded.
@@ -107,7 +109,7 @@ export function EditConnector({
       await api.updateConnection(connection.connectionId, changes);
       onSaved();
     } catch {
-      setError('could not save the connection');
+      setError(true);
       setBusy(false);
     }
   };
@@ -116,25 +118,25 @@ export function EditConnector({
     <div className="conn-form">
       <div className="conn-form-body">
         <div className="field">
-          <label htmlFor="edit-name">Connection name</label>
+          <label htmlFor="edit-name">{t('Connection name')}</label>
           <input id="edit-name" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
-        {fields.length > 0 && <p className="help">Leave a credential blank to keep the current value.</p>}
+        {fields.length > 0 && <p className="help">{t('Leave a credential blank to keep the current value.')}</p>}
         <CredentialInputs fields={fields} values={values} onChange={set} idPrefix="edit" keepBlankPlaceholder />
         {error && (
           <p className="field-error" role="alert">
-            {error}
+            {t('could not save the connection')}
           </p>
         )}
       </div>
       <div className="conn-form-foot">
-        <TestRow health={health} onTest={() => void testCurrent()} label="Test" />
+        <TestRow health={health} onTest={() => void testCurrent()} label={t('Test')} />
         <div className="conn-form-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={busy}>
-            {busy ? 'Saving…' : 'Save changes'}
+            {t(busy ? 'Saving…' : 'Save changes')}
           </button>
         </div>
       </div>

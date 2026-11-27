@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { type CredentialFieldDef } from '../api.js';
+import { useI18n } from '../i18n.js';
 
 /** A set of credential inputs bound to a values bag (placeholder/help/required). */
 export function CredentialInputs({
@@ -30,14 +31,15 @@ export function CredentialInputs({
   /** In edit mode a blank field keeps the current secret. */
   keepBlankPlaceholder?: boolean;
 }) {
-  if (fields.length === 0) return <p className="help">This connector needs no credentials.</p>;
+  const { t } = useI18n();
+  if (fields.length === 0) return <p className="help">{t('This connector needs no credentials.')}</p>;
   return (
     <>
       {fields.map((field) => (
         <div className="field" key={field.key}>
           <label htmlFor={`${idPrefix}-${field.key}`}>
             {field.label}
-            {!field.required && <span className="field-opt"> · optional</span>}
+            {!field.required && <span className="field-opt"> · {t('optional')}</span>}
           </label>
           {field.multiline ? (
             // A PEM key is many lines. Pasting one into a single-line input
@@ -49,7 +51,7 @@ export function CredentialInputs({
               rows={6}
               autoComplete={field.secret ? 'new-password' : 'off'}
               spellCheck={false}
-              placeholder={keepBlankPlaceholder && field.secret ? 'Unchanged' : field.placeholder}
+              placeholder={keepBlankPlaceholder && field.secret ? t('Unchanged') : field.placeholder}
               value={values[field.key] ?? ''}
               onChange={(event) => onChange(field.key, event.target.value)}
             />
@@ -59,7 +61,7 @@ export function CredentialInputs({
               type={field.secret ? 'password' : 'text'}
               autoComplete={field.secret ? 'new-password' : 'off'}
               spellCheck={false}
-              placeholder={keepBlankPlaceholder && field.secret ? 'Unchanged' : field.placeholder}
+              placeholder={keepBlankPlaceholder && field.secret ? t('Unchanged') : field.placeholder}
               value={values[field.key] ?? ''}
               onChange={(event) => onChange(field.key, event.target.value)}
             />

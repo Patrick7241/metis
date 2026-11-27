@@ -39,13 +39,11 @@ const openWorkbench = async (page: import('@playwright/test').Page) => {
 
 test('the editor replaces the textarea and shows line numbers', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/new');
-  await addStep(page, /Code/);
-  await page.locator('.metis-node').first().click();
+  await openWorkbench(page);
 
-  const field = page.locator('[data-field="code"]');
-  await expect(field.locator('.monaco-editor')).toBeVisible();
-  await expect(field.locator('.margin-view-overlays')).toBeVisible();
+  const editor = page.locator('.modal .monaco-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.locator('.margin-view-overlays')).toBeVisible();
 
   // Monaco DOES have a textarea - a hidden `.ime-text-area` for keyboard and
   // IME - and it is exactly why the variable palette needs a registered handle
@@ -53,7 +51,7 @@ test('the editor replaces the textarea and shows line numbers', async ({ page })
   // `instanceof HTMLTextAreaElement` check and then swallow the insert, because
   // the model is the source of truth and that textarea is not. What must NOT
   // exist is a plain textarea holding the value: two things editing one field.
-  await expect(field.locator('textarea:not(.ime-text-area)')).toHaveCount(0);
+  await expect(editor.locator('textarea:not(.ime-text-area)')).toHaveCount(0);
 });
 
 test('the workbench holds what it receives, the code, a run and what it passes on', async ({

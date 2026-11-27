@@ -20,7 +20,7 @@
  * run Metis recorded as failed (failWorkflow + return {status:'failed'}).
  * The route overlays the store's meta status on Temporal's view.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,6 +29,7 @@ import {
   FakeCredentialPort,
   FakeExecutionPort,
   SingleTenantIdentity,
+  type ExecutionPort,
   type TemporalExecutionSummary,
 } from '@mindlynx/metis-ports';
 import {
@@ -65,6 +66,8 @@ class ListingPort extends FakeExecutionPort {
 describe('history reports the Metis outcome over Temporal visibility', () => {
   let app: FastifyInstance;
   let token: string;
+  const listPage = vi.fn<NonNullable<ExecutionPort['listPage']>>();
+  const listing = new ListingPort();
 
   beforeAll(async () => {
     const gateway = new DataGateway(new SqliteAdapter(join(mkdtempSync(join(tmpdir(), 'metis-hist-')), 'h.db')));
@@ -82,11 +85,12 @@ describe('history reports the Metis outcome over Temporal visibility', () => {
     const identity = await SingleTenantIdentity.create('t1', [
       { userId: 'jeremy', secret: 'pw', role: 'admin' },
     ]);
+    listPage.mockImplementation(async ({ cursor }) => ({ items: await listing.list(), cursor: cursor ? undefined : 'next-page' }));
     app = buildCoreServer({
       identity,
       store,
       credentials: new FakeCredentialPort(),
-      executions: new ListingPort(),
+      executions: Object.assign(listing, { listPage }),
     });
     await app.ready();
     token = (
@@ -111,5 +115,28 @@ describe('history reports the Metis outcome over Temporal visibility', () => {
     const unknown = items.find((item) => item.workflowId === 'exec_unknown_to_store');
     expect(failed?.status).toBe('failed');
     expect(unknown?.status).toBe('running');
+  });
+
+  it('passes exact literal filters and the opaque cursor to Temporal', async () => {
+    const qs = new URLSearchParams({ field: 'workflowId', value: 'a"b\\c / 测试', cursor: 'next-page', limit: '999', status: 'Running' });
+    const response = await app.inject({ url: `/api/executions/temporal?${qs}`, headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ items: [] });
+    expect(listPage).toHaveBeenLastCalledWith({
+      limit: 100, cursor: 'next-page', query: 'ExecutionStatus="Running" AND WorkflowId STARTS_WITH "a"',
+    });
+  });
+
+  it.each(['field=title&value=x', 'value=x', 'field=runId', 'status=running', 'limit=0', 'limit=NaN', 'cursor=+%3D', 'field=workflowId&value=%00'])('rejects invalid query %s before listing', async (query) => {
+    listPage.mockClear();
+    const response = await app.inject({ url: `/api/executions/temporal?${query}`, headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(400);
+    expect(listPage).not.toHaveBeenCalled();
+  });
+
+  it('does not claim archive data when Temporal Visibility fails', async () => {
+    listPage.mockRejectedValueOnce(new Error('unavailable'));
+    const response = await app.inject({ url: '/api/executions/archive', headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(503);
   });
 });

@@ -24,7 +24,7 @@ import { login, addStep } from './helpers.js';
 
 test('a switch branch is authored with no JSON; its handle + config persist', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/switch-cond/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Switch/);

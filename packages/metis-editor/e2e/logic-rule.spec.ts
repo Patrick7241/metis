@@ -23,7 +23,7 @@ import { login, addStep } from './helpers.js';
 
 test('a logic rule is built with AND/OR/NOT (no JSON) and persists', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/logic-rule/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Logic/);

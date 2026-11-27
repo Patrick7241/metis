@@ -25,6 +25,7 @@
 import { useEffect, useState } from 'react';
 import type { CatalogueEntry, NodePolicy, WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n, type Message } from '../../i18n.js';
 import { useUplift } from '../../uplift-store.js';
 
 type CloudMode = 'local' | 'cloud' | 'auto';
@@ -41,7 +42,7 @@ interface NodeCloudRouting {
 // to the same byte multiplier; refine per-connector if sizing ever matters.
 const BYTES_PER_UNIT = 1_000_000;
 
-const MODE_LABELS: { mode: CloudMode; label: string }[] = [
+const MODE_LABELS: { mode: CloudMode; label: Message }[] = [
   { mode: 'local', label: 'On this computer' },
   { mode: 'cloud', label: 'In the cloud' },
   { mode: 'auto', label: 'Automatic' },
@@ -53,6 +54,7 @@ const MODE_LABELS: { mode: CloudMode; label: string }[] = [
  * until one is set ("Set a size first" on blur until then).
  */
 function WhereItRuns({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const routing = (node.data?.metadata?.cloudRouting ?? {}) as NodeCloudRouting;
   const workflowCloud = Boolean(flow.cloudRouting?.enabled);
@@ -111,7 +113,7 @@ function WhereItRuns({ node }: { node: WorkflowNode }) {
   const seg = (
     <>
       <span className="field-label insp-label" id="policy-where">
-        Where it runs
+        {t('Where it runs')}
       </span>
       <div className="seg" role="radiogroup" aria-labelledby="policy-where">
         {MODE_LABELS.map(({ mode, label }) => (
@@ -123,7 +125,7 @@ function WhereItRuns({ node }: { node: WorkflowNode }) {
             className={`seg-btn${activeMode === mode ? ' active' : ''}`}
             onClick={() => pick(mode)}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
@@ -134,7 +136,7 @@ function WhereItRuns({ node }: { node: WorkflowNode }) {
     return (
       <div className="field where-runs">
         <div className="insp-disabled">{seg}</div>
-        <p className="lock-note">Turn on cloud for this workflow first.</p>
+        <p className="lock-note">{t('Turn on cloud for this workflow first.')}</p>
       </div>
     );
   }
@@ -145,19 +147,19 @@ function WhereItRuns({ node }: { node: WorkflowNode }) {
       {showThreshold && (
         <div className={`threshold${sizeError ? ' error' : ''}`}>
           <div className="threshold-row">
-            <span className="threshold-above">Above</span>
+            <span className="threshold-above">{t('Above')}</span>
             <input
               type="text"
               inputMode="numeric"
-              placeholder="e.g. 50"
-              aria-label="Size"
+              placeholder={t('e.g. 50')}
+              aria-label={t('Size')}
               aria-invalid={sizeError || undefined}
               value={sizeText}
               onChange={(event) => setSizeText(event.target.value)}
               onBlur={() => commitSize(sizeText, unit)}
             />
             <select
-              aria-label="Unit"
+              aria-label={t('Unit')}
               value={unit}
               onChange={(event) => {
                 const nextUnit = event.target.value as ThresholdUnit;
@@ -166,11 +168,11 @@ function WhereItRuns({ node }: { node: WorkflowNode }) {
               }}
             >
               <option value="mb">MB</option>
-              <option value="krows">thousand rows</option>
+              <option value="krows">{t('thousand rows')}</option>
             </select>
           </div>
-          {sizeError && <span className="err">Set a size first</span>}
-          <span className="help">Above this size, this step runs in the cloud.</span>
+          {sizeError && <span className="err">{t('Set a size first')}</span>}
+          <span className="help">{t('Above this size, this step runs in the cloud.')}</span>
         </div>
       )}
     </div>
@@ -211,6 +213,7 @@ function NumberField({
 }
 
 export function PolicyTab({ node, entry }: { node: WorkflowNode; entry?: CatalogueEntry }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const policy: NodePolicy = node.data?.policy ?? {};
   const set = (patch: NodePolicy) => flow.updatePolicy(node.id, patch);
@@ -224,32 +227,32 @@ export function PolicyTab({ node, entry }: { node: WorkflowNode; entry?: Catalog
       {upliftable && <WhereItRuns node={node} />}
       <NumberField
         id="policy-retries"
-        label="Retries"
-        help="How many times to try again if this step fails. For HTTP steps, set retries here rather than in the step config so they are not multiplied."
+        label={t('Retries')}
+        help={t('How many times to try again if this step fails. For HTTP steps, set retries here rather than in the step config so they are not multiplied.')}
         value={policy.retries}
-        suffix="times"
+        suffix={t('times')}
         onChange={(retries) => set({ retries })}
       />
       <NumberField
         id="policy-backoff"
-        label="Wait between retries"
-        help="Pause before each retry."
+        label={t('Wait between retries')}
+        help={t('Pause before each retry.')}
         value={policy.backoffSeconds}
-        suffix="seconds"
+        suffix={t('seconds')}
         onChange={(backoffSeconds) => set({ backoffSeconds })}
       />
       <NumberField
         id="policy-timeout"
-        label="Timeout"
-        help="Give up if the step runs longer than this."
+        label={t('Timeout')}
+        help={t('Give up if the step runs longer than this.')}
         value={policy.timeoutSeconds}
-        suffix="seconds"
+        suffix={t('seconds')}
         onChange={(timeoutSeconds) => set({ timeoutSeconds })}
       />
 
       <div className="field">
         <span className="field-label" id="policy-onfailure">
-          On failure
+          {t('On failure')}
         </span>
         <div className="seg" role="group" aria-labelledby="policy-onfailure">
           {(['halt', 'continue'] as const).map((option) => (
@@ -260,7 +263,7 @@ export function PolicyTab({ node, entry }: { node: WorkflowNode; entry?: Catalog
               aria-pressed={(policy.onFailure ?? 'halt') === option}
               onClick={() => set({ onFailure: option })}
             >
-              {option === 'halt' ? 'Stop the run' : 'Carry on'}
+              {t(option === 'halt' ? 'Stop the run' : 'Carry on')}
             </button>
           ))}
         </div>

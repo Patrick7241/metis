@@ -28,6 +28,7 @@ import { toast } from './toast-store.js';
 import { formatOfferPrice, upliftApi, type OfferEntry } from './uplift-api.js';
 import { ensureUplift, useUplift } from './uplift-store.js';
 import { Icon, type IconName } from './ui/Icon.js';
+import { useI18n, type Message } from './i18n.js';
 
 /** Presentation copy per capability: the disc glyph + the three "adds" lines.
  *  Titles, states and links stay offers-driven; unknown ids fall back to the
@@ -91,7 +92,7 @@ const CAP_DETAILS: Record<string, { icon: IconName; adds: string[] }> = {
   },
 };
 
-const STATE_CHIPS: Record<OfferEntry['state'], { className: string; label: string }> = {
+const STATE_CHIPS: Record<OfferEntry['state'], { className: string; label: Message }> = {
   available: { className: 'chip-available', label: 'Available' },
   beta: { className: 'chip-beta', label: 'Beta' },
   'coming-soon': { className: 'chip-soon', label: 'Coming soon' },
@@ -108,6 +109,7 @@ function CapabilityCard({
   connected: boolean;
   entitled: boolean;
 }) {
+  const { t } = useI18n();
   const details = CAP_DETAILS[offer.id];
   const purchasable = offer.state === 'available';
   // The chip states an account-relative truth once connected.
@@ -116,7 +118,7 @@ function CapabilityCard({
   else if (connected && purchasable) chip = { className: 'chip-soon', label: 'Not in your plan' };
   return (
     <article className="capcard" id={offer.id}>
-      <span className={`chip ${chip.className}`}>{chip.label}</span>
+      <span className={`chip ${chip.className}`}>{t(chip.label)}</span>
       <div className="cap-head">
         <span className="cap-disc" aria-hidden="true">
           <Icon name={details?.icon ?? 'cloud'} size={17} />
@@ -133,7 +135,7 @@ function CapabilityCard({
           {/* The price rides in the link text rather than a chip of its own:
               a reader deciding whether to click should not have to hunt for
               what it costs, and it needs no new styling to say so. */}
-          {connected ? 'Upgrade' : 'See plans'}
+          {t(connected ? 'Upgrade' : 'See plans')}
           {offer.price ? ` · ${formatOfferPrice(offer.price)}` : ''} {'→'}
         </a>
       )}
@@ -142,6 +144,7 @@ function CapabilityCard({
 }
 
 export function AccountPage() {
+  const { t } = useI18n();
   const uplift = useUplift();
   useEffect(ensureUplift, []);
   // No cloud configured means there is nothing to connect to: the connect
@@ -177,17 +180,17 @@ export function AccountPage() {
     const failed = searchParams.get('connect');
     if (!done && !failed) return;
     if (done) {
-      toast.success('Helix account connected');
+      toast.success(t('Helix account connected'));
       refresh().catch(() => undefined);
       useUplift
         .getState()
         .refresh()
         .catch(() => undefined);
     } else {
-      toast.error("That didn't work. Try connecting again.");
+      toast.error(t("That didn't work. Try connecting again."));
     }
     setSearchParams({}, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, t]);
 
   // Palette "See what full adds" links land on /account#<capability>.
   useEffect(() => {
@@ -202,7 +205,7 @@ export function AccountPage() {
       window.location.href = authorizeUrl;
     } catch {
       setConnecting(false);
-      toast.error("That didn't work. Try connecting again.");
+      toast.error(t("That didn't work. Try connecting again."));
     }
   };
 
@@ -215,9 +218,9 @@ export function AccountPage() {
         .getState()
         .refresh()
         .catch(() => undefined);
-      toast.info('Helix account disconnected');
+      toast.info(t('Helix account disconnected'));
     } catch {
-      toast.error('Could not disconnect. Try again.');
+      toast.error(t('Could not disconnect. Try again.'));
     }
   };
 
@@ -230,16 +233,15 @@ export function AccountPage() {
   else if (uplift.loaded && uplift.cloud === 'offline') hero = 'offline';
 
   return (
-    <main className="shell-main account-page" aria-label="Account">
-      <h1 className="page-title">Account</h1>
+    <main className="shell-main account-page" aria-label={t('Account')}>
+      <h1 className="page-title">{t('Account')}</h1>
 
       <section className="acct-hero" data-state={hero}>
         {hero === 'disconnected' && (
           <div>
-            <h2>Do more with Helix Cloud</h2>
+            <h2>{t('Do more with Helix Cloud')}</h2>
             <p>
-              Your workflows keep working here, free. Connecting adds heavier lifting when you
-              need it.
+              {t('Your workflows keep working here, free. Connecting adds heavier lifting when you need it.')}
             </p>
             <div className="hero-actions">
               <button
@@ -249,7 +251,7 @@ export function AccountPage() {
                   connect().catch(() => undefined);
                 }}
               >
-                Connect your Helix account
+                {t('Connect your Helix account')}
               </button>
               <button
                 type="button"
@@ -258,7 +260,7 @@ export function AccountPage() {
                   connect().catch(() => undefined);
                 }}
               >
-                New here? Create an account
+                {t('New here? Create an account')}
               </button>
             </div>
           </div>
@@ -266,11 +268,11 @@ export function AccountPage() {
         {hero === 'connecting' && (
           <div>
             <div className="acct-row">
-              <span className="spin" aria-hidden="true" /> <span>Taking you to Helix to sign in{'…'}</span>
+              <span className="spin" aria-hidden="true" /> <span>{t('Taking you to Helix to sign in…')}</span>
             </div>
             <p className="retry-row">
               <button type="button" className="retry" onClick={() => setConnecting(false)}>
-                That didn&apos;t work? Try again
+                {t("That didn't work? Try again")}
               </button>
             </p>
           </div>
@@ -289,19 +291,18 @@ export function AccountPage() {
                 disconnect().catch(() => undefined);
               }}
             >
-              Disconnect
+              {t('Disconnect')}
             </button>
           </div>
         )}
         {hero === 'offline' && (
           <p className="offline-note">
-            You&apos;re offline. Cloud features need an internet connection {'\u2014'} everything
-            else works as normal.
+            {t("You're offline. Cloud features need an internet connection \u2014 everything else works as normal.")}
           </p>
         )}
       </section>
 
-      <section className="cap-grid" aria-label="Cloud capabilities">
+      <section aria-label={t('Cloud capabilities')}>
         {uplift.offers.map((offer) => (
           <CapabilityCard
             key={offer.id}

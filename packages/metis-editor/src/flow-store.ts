@@ -40,7 +40,7 @@ export interface FlowState {
   setStatus(status: string): void;
   /** Clear to a fresh, empty, unsaved workflow (the "New workflow" route). */
   reset(): void;
-  load(workflowId: string): Promise<void>;
+  load(workflowId: string, signal: AbortSignal): Promise<void>;
   /** Add a node; returns its new id so the caller can connect it. */
   addNode(input: {
     type: string;
@@ -111,33 +111,20 @@ export const useFlow = create<FlowState>((set, get) => ({
     });
   },
 
-  async load(workflowId: string) {
-    try {
-      const item = await api.getWorkflow(workflowId);
-      set({
-        workflowId,
-        name: item.name,
-        nodes: item.nodes ?? [],
-        edges: item.edges ?? [],
-        exists: true,
-        dirty: false,
-        status: item.status ?? 'draft',
-        cloudRouting: item.cloudRouting,
-        selectedNodeId: undefined,
-      });
-    } catch {
-      set({
-        workflowId,
-        name: 'Untitled workflow',
-        nodes: [],
-        edges: [],
-        exists: false,
-        dirty: false,
-        status: 'draft',
-        cloudRouting: undefined,
-        selectedNodeId: undefined,
-      });
-    }
+  async load(workflowId: string, signal: AbortSignal) {
+    const item = await api.getWorkflow(workflowId);
+    if (signal.aborted) return;
+    set({
+      workflowId,
+      name: item.name,
+      nodes: item.nodes ?? [],
+      edges: item.edges ?? [],
+      exists: true,
+      dirty: false,
+      status: item.status ?? 'draft',
+      cloudRouting: item.cloudRouting,
+      selectedNodeId: undefined,
+    });
   },
 
   addNode(input) {

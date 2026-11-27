@@ -35,6 +35,8 @@ import { HistoryTab } from './inspector/HistoryTab.js';
 import { PolicyTab } from './inspector/PolicyTab.js';
 import { GuidePanel } from './inspector/GuidePanel.js';
 import { entryFor } from './inspector/upstream-variables.js';
+import { useI18n, type Message } from '../i18n.js';
+import { catalogueCopy, stepDisplayName } from './node-copy.js';
 
 const TABS = [
   { id: 'setup', label: 'Setup' },
@@ -46,7 +48,7 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id'];
 
-const SAVE_LABELS: Record<'idle' | 'saving' | 'saved' | 'error', string> = {
+const SAVE_LABELS: Record<'idle' | 'saving' | 'saved' | 'error', Message> = {
   idle: 'Save',
   saving: 'Saving',
   saved: 'Saved',
@@ -63,6 +65,7 @@ export function Inspector({
   // store save when the inspector is used outside the page.
   onSave?: () => Promise<string | undefined>;
 }) {
+  const { locale, t } = useI18n();
   const flow = useFlow();
   const node = flow.nodes.find((candidate) => candidate.id === flow.selectedNodeId);
   const entry = useMemo(() => (node ? entryFor(catalogue, node) : undefined), [catalogue, node]);
@@ -83,8 +86,9 @@ export function Inspector({
 
   const isCodeStep = node.type === 'code';
   const category = entry?.category ?? 'integration';
-  const description = entry?.palette?.description ?? '';
-  const glyph = (entry?.palette?.label ?? node.type).slice(0, 2).toUpperCase();
+  const copy = catalogueCopy(node.type, entry, locale);
+  const glyph = copy.name.slice(0, 2).toUpperCase();
+  const label = stepDisplayName(node.type, node.data?.label, entry, locale);
 
   const save = async () => {
     setSaveState('saving');
@@ -123,19 +127,19 @@ export function Inspector({
   const wide = ' inspector-wide';
 
   return (
-    <aside className={`inspector cat-${category}${wide}`} aria-label="Step settings">
+    <aside className={`inspector cat-${category}${wide}`} aria-label={t('Step settings')}>
       <header className="ins-head">
         <div className="ins-head-row">
           <span className="ins-icon" aria-hidden="true">
             {glyph}
           </span>
-          <span className="ins-type">
-            {node.type} <span className="mono">{node.id.slice(0, 8)}</span>
+          <span className="ins-type" title={node.type}>
+            {locale === 'en' ? node.type : copy.name} <span className="mono">{node.id.slice(0, 8)}</span>
           </span>
           <button
             type="button"
             className="ins-close"
-            aria-label="Close settings"
+            aria-label={t('Close settings')}
             onClick={() => flow.select(undefined)}
           >
             <Icon name="x" />
@@ -143,17 +147,17 @@ export function Inspector({
         </div>
         <input
           className="ins-title"
-          value={node.data?.label ?? ''}
-          aria-label="Step name"
+          value={label}
+          aria-label={t('Step name')}
           onChange={(event) => flow.updateLabel(node.id, event.target.value)}
         />
-        {description && <p className="ins-desc">{description}</p>}
+        {copy.summary && <p className="ins-desc">{copy.summary}</p>}
       </header>
 
       <div
         className="ins-tabs"
         role="tablist"
-        aria-label="Step sections"
+        aria-label={t('Step sections')}
         ref={tablistRef}
         onKeyDown={onTabKey}
       >
@@ -171,7 +175,7 @@ export function Inspector({
               className={`ins-tab${selected ? ' active' : ''}`}
               onClick={() => setTab(candidate.id)}
             >
-              {candidate.label}
+              {t(candidate.label)}
             </button>
           );
         })}
@@ -187,13 +191,13 @@ export function Inspector({
           <>
             {isCodeStep && (
               <button type="button" className="btn btn-quiet workbench-open" onClick={() => setWorkbench(true)}>
-                <Icon name="code" /> Open the editor
+                <Icon name="code" /> {t('Open the editor')}
               </button>
             )}
             <SetupPanel node={node} entry={entry} catalogue={catalogue} />
           </>
         )}
-        {activeTab === 'guide' && entry?.docs && <GuidePanel markdown={entry.docs} />}
+        {activeTab === 'guide' && copy.guide && <GuidePanel markdown={copy.guide} />}
         {/* A code step tests in the workbench, beside the code that failed -
             two places to run the same step with two sample inputs would drift,
             and the one you edited last is the one you remember. */}
@@ -201,11 +205,10 @@ export function Inspector({
           (isCodeStep ? (
             <div className="test-tab">
               <p className="help">
-                Code steps are written and run in the editor, so the result appears beside the line
-                that produced it.
+                {t('Code steps are written and run in the editor, so the result appears beside the line that produced it.')}
               </p>
               <button type="button" className="btn btn-primary" onClick={() => setWorkbench(true)}>
-                Open the editor
+                {t('Open the editor')}
               </button>
             </div>
           ) : (
@@ -221,7 +224,7 @@ export function Inspector({
           className="btn btn-ghost ins-remove"
           onClick={() => setConfirmRemove(true)}
         >
-          <Icon name="trash" size={14} /> Remove step
+          <Icon name="trash" size={14} /> {t('Remove step')}
         </button>
         <button
           type="button"
@@ -229,22 +232,22 @@ export function Inspector({
           onClick={save}
           disabled={saveState === 'saving'}
         >
-          {SAVE_LABELS[saveState]}
+          {t(SAVE_LABELS[saveState])}
         </button>
       </footer>
       {saveState === 'error' && (
         <p className="ins-save-error" role="alert">
-          Could not save. Try again.
+          {t('Could not save. Try again.')}
         </p>
       )}
       {confirmRemove && (
         <ConfirmDialog
-          title={`Remove "${node.data?.label ?? node.type}"?`}
-          body="The step and its connections are removed from the canvas. This is saved on your next Save."
+          title={t('Remove "{name}"?', { name: node.data?.label ?? node.type })}
+          body={t('The step and its connections are removed from the canvas. This is saved on your next Save.')}
           onConfirm={() => {
             setConfirmRemove(false);
             flow.removeNode(node.id);
-            toast.info('Step removed');
+            toast.info(t('Step removed'));
           }}
           onCancel={() => setConfirmRemove(false)}
         />

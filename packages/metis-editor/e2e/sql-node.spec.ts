@@ -25,7 +25,7 @@ import { login, addStep, setEditorValue, editorValue } from './helpers.js';
 
 test('the Data node has a connection picker and a SQL editor that persists', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/data-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Data/);
   await page.locator('.metis-node').first().click();
@@ -47,7 +47,7 @@ test('the Data node has a connection picker and a SQL editor that persists', asy
 
 test('the Data node builds a query visually (no SQL) and it persists', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/data-build/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Data/);
   await page.locator('.metis-node').first().click();
@@ -102,7 +102,7 @@ test('picking a database connection saves the engine beside the connection id', 
   await modal.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('.conn-card', { hasText: 'Own Postgres' })).toHaveCount(1);
 
-  await page.goto('http://127.0.0.1:4180/workflows/data-engine/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data/);
   await page.locator('.metis-node').first().click();
 
@@ -128,7 +128,7 @@ test('the one Data node is found by "sql", "data" or "query" (postgres/sql demot
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/data-search/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   for (const term of ['sql', 'data', 'query']) {

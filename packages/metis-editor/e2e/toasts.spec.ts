@@ -24,7 +24,7 @@ import { login, addStep } from './helpers.js';
 
 test('saving a workflow raises a success toast that auto-dismisses', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/toast-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.getByRole('button', { name: 'Save draft' }).click();
 
@@ -38,7 +38,7 @@ test('saving a workflow raises a success toast that auto-dismisses', async ({ pa
 
 test('a toast can be dismissed by hand', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/toast-dismiss/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.getByRole('button', { name: 'Save draft' }).click();
 

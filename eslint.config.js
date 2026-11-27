@@ -18,7 +18,7 @@ import sonarjs from 'eslint-plugin-sonarjs';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', 'site/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/.metis/**', 'site/**'],
   },
   ...tseslint.configs.recommended,
   sonarjs.configs.recommended,

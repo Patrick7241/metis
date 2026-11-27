@@ -27,7 +27,7 @@ test('build, connect, save, reload, delete: the graph persists through metis-cor
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/e2e-flow/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await expect(page.locator('.metis-node')).toHaveCount(1);
@@ -79,7 +79,7 @@ test('build, connect, save, reload, delete: the graph persists through metis-cor
 
 test('the picker groups apps by category and searches by keyword', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/picker-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
 

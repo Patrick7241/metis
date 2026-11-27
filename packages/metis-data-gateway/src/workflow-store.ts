@@ -409,6 +409,15 @@ export class WorkflowStore {
     return { meta: meta as ExecutionMetaItem, logs: logs as ExecutionLogItem[] };
   }
 
+  /** Look up the tenant-owned metadata without reading the execution's logs. */
+  async getExecutionMeta(tenantId: string, executionId: string): Promise<ExecutionMetaItem | undefined> {
+    const item = await this.gateway.read(WORKFLOW_EXECUTIONS_TABLE.name, {
+      partitionKey: executionPk(tenantId, executionId),
+      sortKey: 'META',
+    });
+    return item as ExecutionMetaItem | undefined;
+  }
+
   async listExecutions(
     tenantId: string,
     options: ListExecutionsOptions,

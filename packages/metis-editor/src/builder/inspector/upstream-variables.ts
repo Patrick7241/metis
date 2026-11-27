@@ -25,6 +25,8 @@
  * approximation). Cap the walk so a pathological cycle can never spin.
  */
 import type { CatalogueEntry, JsonSchema, WorkflowEdge, WorkflowNode } from '../../api.js';
+import type { Locale } from '../../i18n.js';
+import { stepDisplayName } from '../node-copy.js';
 
 const MAX_DISTANCE = 12;
 
@@ -95,8 +97,9 @@ export function collectUpstreamVariables(input: {
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   catalogue: CatalogueEntry[];
+  locale?: Locale;
 }): UpstreamSource[] {
-  const { nodeId, nodes, edges, catalogue } = input;
+  const { nodeId, nodes, edges, catalogue, locale } = input;
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const parentsOf = (id: string) =>
     edges.filter((edge) => edge.target === id).map((edge) => edge.source);
@@ -122,7 +125,7 @@ export function collectUpstreamVariables(input: {
     const entry = entryFor(catalogue, node);
     sources.push({
       nodeId: id,
-      label: node.data?.label ?? node.type,
+      label: locale === 'zh-CN' ? stepDisplayName(node.type, node.data?.label, entry, locale) : node.data?.label ?? node.type,
       category: entry?.category ?? 'app',
       distance: dist,
       variables: variablesFor(node, entry),

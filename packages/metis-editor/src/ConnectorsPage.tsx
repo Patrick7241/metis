@@ -33,6 +33,7 @@ import { HealthPill } from './connectors/HealthPill.js';
 import { toast } from './toast-store.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.js';
 import { Icon } from './ui/Icon.js';
+import { useI18n, type Message } from './i18n.js';
 
 type StatusFilter = 'all' | 'active' | 'attention';
 type View = 'cards' | 'list';
@@ -49,22 +50,24 @@ function ConnActions({
   onEdit(): void;
   onRemove(): void;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <button type="button" className="btn btn-sm" onClick={onTest} disabled={testing}>
-        Test
+        {t('Test')}
       </button>
       <button type="button" className="btn btn-sm" onClick={onEdit}>
-        Edit
+        {t('Edit')}
       </button>
       <button type="button" className="btn btn-sm btn-danger-ghost" onClick={onRemove}>
-        Remove
+        {t('Remove')}
       </button>
     </>
   );
 }
 
 export function ConnectorsPage() {
+  const { t } = useI18n();
   const [connectors, setConnectors] = useState<ConnectorDef[]>();
   const [connections, setConnections] = useState<ConnectionRecord[]>();
   const [health, setHealth] = useState<Record<string, HealthState>>({});
@@ -117,9 +120,9 @@ export function ConnectorsPage() {
   const remove = async (connectionId: string) => {
     try {
       await api.deleteConnection(connectionId);
-      toast.success('Connection removed');
+      toast.success(t('Connection removed'));
     } catch {
-      toast.error('Could not remove the connection');
+      toast.error(t('Could not remove the connection'));
     }
     void refresh();
   };
@@ -139,7 +142,7 @@ export function ConnectorsPage() {
 
   const total = connections?.length ?? 0;
   const activeCount = (connections ?? []).filter((c) => isActive(c.connectionId)).length;
-  const tabs: { key: StatusFilter; label: string; count: number }[] = [
+  const tabs: { key: StatusFilter; label: Message; count: number }[] = [
     { key: 'all', label: 'All', count: total },
     { key: 'active', label: 'Active', count: activeCount },
     { key: 'attention', label: 'Needs attention', count: total - activeCount },
@@ -159,29 +162,28 @@ export function ConnectorsPage() {
   });
 
   return (
-    <main className="shell-main conn-page" aria-label="Connectors">
+    <main className="shell-main conn-page" aria-label={t('Connectors')}>
       <header className="page-hero">
         <div>
-          <h1 className="page-title">Connectors</h1>
+          <h1 className="page-title">{t('Connectors')}</h1>
           <p className="page-hero-sub">
-            A connector is a saved, secure connection to a service. Connect one, then any
-            workflow step can use it - your credentials stay encrypted and never leave.
+            {t('A connector is a saved, secure connection to a service. Connect one, then any workflow step can use it - your credentials stay encrypted and never leave.')}
           </p>
         </div>
         <button type="button" className="btn btn-primary conn-connect-btn" onClick={() => setAdding(true)}>
-          <Icon name="plus" size={14} /> Connect a service
+          <Icon name="plus" size={14} /> {t('Connect a service')}
         </button>
       </header>
 
       <div className="conn-toolbar">
         <input
           className="connector-search"
-          placeholder="Search your connections"
-          aria-label="Search connections"
+          placeholder={t('Search your connections')}
+          aria-label={t('Search connections')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="conn-tabs" role="tablist" aria-label="Filter by status">
+        <div className="conn-tabs" role="tablist" aria-label={t('Filter by status')}>
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -191,28 +193,28 @@ export function ConnectorsPage() {
               className={`conn-tab${filter === tab.key ? ' active' : ''}`}
               onClick={() => setFilter(tab.key)}
             >
-              {tab.label} <span className="conn-tab-count">{tab.count}</span>
+              {t(tab.label)} <span className="conn-tab-count">{tab.count}</span>
             </button>
           ))}
         </div>
-        <div className="conn-view" role="group" aria-label="View">
+        <div className="conn-view" role="group" aria-label={t('View')}>
           <button
             type="button"
             className={`conn-view-btn${view === 'cards' ? ' active' : ''}`}
             aria-pressed={view === 'cards'}
-            aria-label="Card view"
+            aria-label={t('Card view')}
             onClick={() => chooseView('cards')}
           >
-            <Icon name="grid" size={14} /> Cards
+            <Icon name="grid" size={14} /> {t('Cards')}
           </button>
           <button
             type="button"
             className={`conn-view-btn${view === 'list' ? ' active' : ''}`}
             aria-pressed={view === 'list'}
-            aria-label="List view"
+            aria-label={t('List view')}
             onClick={() => chooseView('list')}
           >
-            <Icon name="list" size={14} /> List
+            <Icon name="list" size={14} /> {t('List')}
           </button>
         </div>
       </div>
@@ -222,10 +224,10 @@ export function ConnectorsPage() {
           <div className="conn-empty-mark" aria-hidden="true">
             <Icon name="plug" size={28} />
           </div>
-          <h2>No connections yet</h2>
-          <p>Connect a service to give your workflows the keys they need.</p>
+          <h2>{t('No connections yet')}</h2>
+          <p>{t('Connect a service to give your workflows the keys they need.')}</p>
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            Connect your first service
+            {t('Connect your first service')}
           </button>
         </div>
       )}
@@ -251,19 +253,19 @@ export function ConnectorsPage() {
             <span className="conn-card-add-plus" aria-hidden="true">
               <Icon name="plus" size={22} />
             </span>
-            <span>Connect a service</span>
+            <span>{t('Connect a service')}</span>
           </button>
         </div>
       )}
 
       {total > 0 && view === 'list' && (
-        <div className="conn-list" role="table" aria-label="Connections">
+        <div className="conn-list" role="table" aria-label={t('Connections')}>
           <div className="conn-lrow conn-lhead" role="row">
-            <span role="columnheader">Name</span>
-            <span role="columnheader">Service</span>
-            <span role="columnheader">Status</span>
+            <span role="columnheader">{t('Name')}</span>
+            <span role="columnheader">{t('Service')}</span>
+            <span role="columnheader">{t('Status')}</span>
             <span role="columnheader" className="conn-lrow-actions-head">
-              Actions
+              {t('Actions')}
             </span>
           </div>
           {rows.map((conn) => (
@@ -287,12 +289,12 @@ export function ConnectorsPage() {
       )}
 
       {adding && (
-        <Modal title="Connect a service" onClose={() => setAdding(false)}>
+        <Modal title={t('Connect a service')} onClose={() => setAdding(false)}>
           <AddConnector
             connectors={connectors ?? []}
             onCreated={() => {
               setAdding(false);
-              toast.success('Connection saved');
+              toast.success(t('Connection saved'));
               void refresh();
             }}
             onCancel={() => setAdding(false)}
@@ -301,13 +303,13 @@ export function ConnectorsPage() {
       )}
 
       {editing && (
-        <Modal title={`Edit ${editing.name}`} onClose={() => setEditing(undefined)}>
+        <Modal title={t('Edit {name}', { name: editing.name })} onClose={() => setEditing(undefined)}>
           <EditConnector
             connection={editing}
             connector={byId.get(editing.connectorId)}
             onSaved={() => {
               setEditing(undefined);
-              toast.success('Connection updated');
+              toast.success(t('Connection updated'));
               void refresh();
             }}
             onCancel={() => setEditing(undefined)}
@@ -317,8 +319,8 @@ export function ConnectorsPage() {
 
       {confirmRemove && (
         <ConfirmDialog
-          title={`Remove "${confirmRemove.name}"?`}
-          body="Steps using this connection will stop working until you reconnect the service."
+          title={t('Remove "{name}"?', { name: confirmRemove.name })}
+          body={t('Steps using this connection will stop working until you reconnect the service.')}
           onConfirm={() => {
             void remove(confirmRemove.connectionId);
             setConfirmRemove(undefined);

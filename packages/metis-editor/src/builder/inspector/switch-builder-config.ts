@@ -23,11 +23,13 @@
  * them to/from the engine config shape. No React, so it is trivially tested.
  */
 
+import type { Message } from '../../i18n.js';
+
 export type ValueMode = 'single' | 'list' | 'between' | 'none';
 
 export interface OperatorDef {
   value: string;
-  label: string;
+  label: Message;
   mode: ValueMode;
 }
 

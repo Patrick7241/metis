@@ -42,6 +42,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useFlow } from '../flow-store.js';
 import { Icon } from '../ui/Icon.js';
+import { useI18n } from '../i18n.js';
+import { catalogueCopy, stepDisplayName } from './node-copy.js';
 import { MetisNode } from './MetisNode.js';
 import { DeletableEdge } from './DeletableEdge.js';
 import { layoutPositions, type LayoutDirection } from './layout.js';
@@ -60,6 +62,7 @@ function cloudModeOf(node: { data?: { metadata?: Record<string, unknown> } }): '
 
 /** Dagre "tidy" controls (react-flow skill): re-layout the graph, then fit. */
 function LayoutControls() {
+  const { t } = useI18n();
   const flow = useFlow();
   const { fitView } = useReactFlow();
   // Fit AFTER the new positions commit and React Flow re-measures: two
@@ -79,12 +82,12 @@ function LayoutControls() {
     flow.applyLayout(layoutPositions(flow.nodes, flow.edges, direction));
   };
   return (
-    <div className="layout-controls" role="group" aria-label="Auto layout">
+    <div className="layout-controls" role="group" aria-label={t('Auto layout')}>
       <button type="button" className="btn btn-sm" onClick={() => tidy('TB')}>
-        Tidy vertical
+        {t('Tidy vertical')}
       </button>
       <button type="button" className="btn btn-sm" onClick={() => tidy('LR')}>
-        Tidy horizontal
+        {t('Tidy horizontal')}
       </button>
     </div>
   );
@@ -92,18 +95,19 @@ function LayoutControls() {
 
 /** The design's .b-zoom control: zoom out / level / zoom in / fit to view. */
 function BuilderZoom() {
+  const { t } = useI18n();
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const { zoom } = useViewport();
   return (
-    <div className="b-zoom" role="group" aria-label="Zoom">
-      <button type="button" className="btn btn-icon" aria-label="Zoom out" onClick={() => zoomOut()}>
+    <div className="b-zoom" role="group" aria-label={t('Zoom')}>
+      <button type="button" className="btn btn-icon" aria-label={t('Zoom out')} onClick={() => zoomOut()}>
         <Icon name="minus" size={14} />
       </button>
       <span className="zoom-val mono">{Math.round(zoom * 100)}%</span>
-      <button type="button" className="btn btn-icon" aria-label="Zoom in" onClick={() => zoomIn()}>
+      <button type="button" className="btn btn-icon" aria-label={t('Zoom in')} onClick={() => zoomIn()}>
         <Icon name="plus" size={14} />
       </button>
-      <button type="button" className="btn btn-icon" aria-label="Fit to view" onClick={() => fitView({ duration: 300, padding: 0.2 })}>
+      <button type="button" className="btn btn-icon" aria-label={t('Fit to view')} onClick={() => fitView({ duration: 300, padding: 0.2 })}>
         <Icon name="grid" size={14} />
       </button>
     </div>
@@ -125,6 +129,7 @@ export function BuilderCanvas({
    *  reason that run recorded. */
   runDegraded?: Record<string, { why?: string }>;
 }) {
+  const { locale, t } = useI18n();
   const flow = useFlow();
   // Routing chips only render when the workflow's cloud toggle is on: with
   // it off, a per-step "In the cloud" setting is inert and must not claim
@@ -139,13 +144,7 @@ export function BuilderCanvas({
     [catalogue],
   );
 
-  const labelOf = useCallback(
-    (type: string): string => {
-      const entry = catalogue.find((candidate) => candidate.type === type);
-      return (entry?.palette?.label as string) ?? type;
-    },
-    [catalogue],
-  );
+  const entries = useMemo(() => new Map(catalogue.map((entry) => [entry.type, entry])), [catalogue]);
 
   // XYFlow measures each node after mount and reports it as a 'dimensions'
   // change. A controlled flow must carry that measurement back on the node
@@ -165,7 +164,8 @@ export function BuilderCanvas({
         data: {
           nodeType: node.type,
           category: categoryOf(node.type),
-          label: node.data?.label ?? labelOf(node.type),
+          label: stepDisplayName(node.type, node.data?.label, entries.get(node.type), locale),
+          typeLabel: locale === 'en' ? node.type : catalogueCopy(node.type, entries.get(node.type), locale).name,
           // A switch's branch handles come from its config (one per option).
           config: node.data?.config,
           onAddAfter,
@@ -175,7 +175,7 @@ export function BuilderCanvas({
           runDegraded: runDegraded?.[node.id],
         },
       })),
-    [flow.nodes, flow.selectedNodeId, categoryOf, labelOf, onAddAfter, runStates, runBadges, runDegraded, cloudEnabled],
+    [flow.nodes, flow.selectedNodeId, categoryOf, entries, locale, onAddAfter, runStates, runBadges, runDegraded, cloudEnabled],
   );
 
   // Which link the pointer or keyboard is on. Canvas-only state: it is not part
@@ -260,7 +260,7 @@ export function BuilderCanvas({
   );
 
   return (
-    <section className="builder-canvas" aria-label="Workflow canvas">
+    <section className="builder-canvas" aria-label={t('Workflow canvas')}>
       <ReactFlow
         nodes={nodes}
         edges={edges}

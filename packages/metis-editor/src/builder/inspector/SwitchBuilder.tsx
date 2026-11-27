@@ -27,6 +27,7 @@
 import { useEffect, useState } from 'react';
 import type { WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import {
   blankCondition,
   branchesToOptions,
@@ -45,24 +46,25 @@ export function ValueInput({
   condition: Condition;
   onPatch: (patch: Partial<Condition>) => void;
 }) {
+  const { t } = useI18n();
   const mode = modeOf(condition.checkOperator);
-  if (mode === 'none') return <span className="switch-novalue">(no value)</span>;
+  if (mode === 'none') return <span className="switch-novalue">{t('(no value)')}</span>;
   if (mode === 'between') {
     return (
       <span className="switch-between">
         <input
           className="switch-val"
           value={condition.value}
-          placeholder="from"
-          aria-label="From"
+          placeholder={t('from')}
+          aria-label={t('From')}
           onChange={(event) => onPatch({ value: event.target.value })}
         />
-        <span className="switch-between-sep">and</span>
+        <span className="switch-between-sep">{t('and')}</span>
         <input
           className="switch-val"
           value={condition.value2}
-          placeholder="to"
-          aria-label="To"
+          placeholder={t('to')}
+          aria-label={t('Range end')}
           onChange={(event) => onPatch({ value2: event.target.value })}
         />
       </span>
@@ -72,14 +74,15 @@ export function ValueInput({
     <input
       className="switch-val"
       value={condition.value}
-      placeholder={mode === 'list' ? 'paid, refunded' : 'value'}
-      aria-label={mode === 'list' ? 'Values (comma separated)' : 'Compared to'}
+      placeholder={mode === 'list' ? 'paid, refunded' : t('value')}
+      aria-label={t(mode === 'list' ? 'Values (comma separated)' : 'Compared to')}
       onChange={(event) => onPatch({ value: event.target.value })}
     />
   );
 }
 
 export function SwitchBuilder({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [branches, setBranches] = useState<Branch[]>(() =>
     seedBranches((node.data?.config ?? {}) as Record<string, unknown>),
@@ -122,21 +125,21 @@ export function SwitchBuilder({ node }: { node: WorkflowNode }) {
             <input
               className="switch-branch-name"
               value={branch.name}
-              placeholder="Branch name (e.g. Big order)"
-              aria-label="Branch name"
+              placeholder={t('Branch name (e.g. Big order)')}
+              aria-label={t('Branch name')}
               onChange={(event) => patchBranch(bi, { name: event.target.value })}
             />
             <input
               className="switch-branch-alias"
               value={branch.alias}
-              placeholder="alias"
-              aria-label="Branch alias"
+              placeholder={t('alias')}
+              aria-label={t('Branch alias')}
               onChange={(event) => patchBranch(bi, { alias: event.target.value })}
             />
             <button
               type="button"
               className="btn btn-sm kv-remove"
-              aria-label="Remove branch"
+              aria-label={t('Remove branch')}
               onClick={() => removeBranch(bi)}
             >
               ×
@@ -145,24 +148,24 @@ export function SwitchBuilder({ node }: { node: WorkflowNode }) {
           <div className="switch-conds">
             {branch.conditions.map((condition, ci) => (
               <div className="switch-cond" key={ci}>
-                <span className="switch-when">{ci === 0 ? 'When' : 'and'}</span>
+                <span className="switch-when">{t(ci === 0 ? 'If' : 'and')}</span>
                 <input
                   className="switch-prop"
                   type="text"
                   value={condition.property}
-                  placeholder="value, e.g. {{step.data.row.amount}}"
-                  aria-label="Value to check"
+                  placeholder={t('value, e.g. {reference}', { reference: '{{step.data.row.amount}}' })}
+                  aria-label={t('Value to check')}
                   onChange={(event) => patchCondition(bi, ci, { property: event.target.value })}
                 />
                 <select
                   className="kv-op"
                   value={condition.checkOperator}
-                  aria-label="Operator"
+                  aria-label={t('Operator')}
                   onChange={(event) => patchCondition(bi, ci, { checkOperator: event.target.value })}
                 >
                   {OPERATORS.map((operator) => (
                     <option key={operator.value} value={operator.value}>
-                      {operator.label}
+                      {t(operator.label)}
                     </option>
                   ))}
                 </select>
@@ -170,7 +173,7 @@ export function SwitchBuilder({ node }: { node: WorkflowNode }) {
                 <button
                   type="button"
                   className="btn btn-sm kv-remove"
-                  aria-label="Remove condition"
+                  aria-label={t('Remove condition')}
                   onClick={() => removeCondition(bi, ci)}
                 >
                   ×
@@ -178,17 +181,17 @@ export function SwitchBuilder({ node }: { node: WorkflowNode }) {
               </div>
             ))}
             <button type="button" className="btn btn-sm" onClick={() => addCondition(bi)}>
-              Add condition
+              {t('Add condition')}
             </button>
           </div>
         </div>
       ))}
       <button type="button" className="btn btn-sm switch-add-branch" onClick={addBranch}>
-        Add a branch
+        {t('Add a branch')}
       </button>
       <div className="switch-default">
-        <span className="switch-default-tag">Default</span>
-        Route here when no branch matches.
+        <span className="switch-default-tag">{t('Default')}</span>{' '}
+        {t('Route here when no branch matches.')}
       </div>
     </div>
   );

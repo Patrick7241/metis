@@ -7,6 +7,23 @@ Apache-2.0, runs entirely on your machine.
 New here? Start with the [project README](https://github.com/mindlynx-ai/metis#readme)
 for the two quickstarts (Docker and the CLI), then come back for the deeper guides.
 
+To try the editor without connecting a service, go to **Workflows → New
+workflow** and add a **Code** step. Open its editor, enter
+`return { message: 'Hello from Metis' };`, and choose **Run this step** to see
+the output. Use **Run** in the builder to save and run the whole draft once.
+The builder links to that run's detail; saved workflows also have a **Runs**
+link for recent records. **Publish** is separate: use it when you want to run
+the workflow through a trigger or HTTP endpoint.
+
+**Workflows** also lists runs in the connected Temporal namespace, including
+runs started by a Temporal SDK. You can filter, inspect and manage runs as your
+role allows. The **Saved definitions** section is only for workflows you can
+open in the Metis builder; it does not import SDK code.
+
+Use the globe menu to switch between English and Simplified Chinese. The
+builder translates built-in step names, guides, settings and branch labels.
+Custom names, code, field keys and workflow data stay as entered.
+
 ## Guides
 
 - [Architecture](architecture.md) - the package map, the data flow, and the
@@ -16,7 +33,9 @@ for the two quickstarts (Docker and the CLI), then come back for the deeper guid
 - [Connectors](connectors.md) - the data-driven integration model: definitions,
   credentials, and the operation catalogue.
 - [Running tests](running-tests.md) - the unit suites, the real-Temporal e2e
-  suites, and the six release gates.
+  suites, and the release gates.
+- [Temporal coverage](temporal-coverage.md) - which operations Metis exposes and
+  which still belong in Temporal Web UI, CLI or SDKs.
 - [AI tools (MCP)](mcp.md) - let Claude and other MCP-capable tools browse the
   catalogue, build workflows and run them.
 

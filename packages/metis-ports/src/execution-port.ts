@@ -22,6 +22,19 @@
  */
 export type WorkflowType = 'helixWorkflow' | 'helixApiWorkflow';
 
+export function isMetisWorkflowType(type: string): type is WorkflowType {
+  return type === 'helixWorkflow' || type === 'helixApiWorkflow';
+}
+
+/** Quote one data value for a Temporal Visibility expression. */
+export const temporalVisibilityLiteral = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+
+/** Older SQLite Visibility re-escapes these characters before comparison. */
+export const temporalVisibilityPrefix = (value: string): string => {
+  const stop = value.search(/["\\]/u);
+  return stop < 0 ? value : value.slice(0, stop);
+};
+
 export type ExecutionStatusValue = 'running' | 'completed' | 'failed' | 'cancelled' | 'terminated';
 
 export interface StartExecutionRequest {
@@ -49,11 +62,73 @@ export interface TemporalExecutionSummary {
   workflowId: string;
   runId: string;
   type: string;
-  status: ExecutionStatusValue;
+  status: ExecutionStatusValue | 'continued_as_new' | 'timed_out' | 'paused' | 'unknown';
   startTime?: string;
   closeTime?: string;
   historyLength?: number;
   taskQueue?: string;
+}
+
+/** Observed steps of one native Temporal run, with only explicitly supported demo data. */
+export interface NativeRunTrace {
+  workflowId: string;
+  runId: string;
+  workflowType: string;
+  status: string;
+  steps: NativeRunStep[];
+  truncated: boolean;
+  info?: {
+    taskQueue?: string;
+    startTime?: string;
+    closeTime?: string;
+    historyLength?: number;
+    parent?: { workflowId: string; runId: string };
+    pendingActivities: NativePendingActivity[];
+    pendingActivityCount: number;
+  };
+  /** Null when the greeting contract is recognized but its state is not yet readable. */
+  greeting?: NativeGreetingConversation | null;
+}
+
+export interface NativePendingActivity {
+  id: string;
+  type: string;
+  state: 'scheduled' | 'started' | 'cancel_requested' | 'unknown';
+  attempt?: number;
+  maximumAttempts?: number;
+}
+
+export type NativeGreetingConversation =
+  | { stage: 'awaiting_reply'; greeting: string }
+  | { stage: 'completed'; greeting: string; reply: string; dialogue: string };
+
+export type NativeGreetingReplyResult = 'submitted' | 'not_found' | 'not_waiting' | 'not_confirmed';
+
+export interface NativeRunStep {
+  id: string;
+  label: string;
+  state: 'scheduled' | 'completed' | 'running' | 'waiting' | 'failed' | 'cancelled' | 'terminated' | 'unknown';
+  kind?: 'workflow' | 'activity' | 'timer' | 'child' | 'signal' | 'update' | 'business';
+  events?: NativeRunStepEvent[];
+  attempt?: number;
+}
+
+export interface NativeRunStepEvent {
+  id: string;
+  at?: string;
+  phase: 'recorded' | 'scheduled' | 'started' | 'accepted' | 'completed' | 'failed' | 'cancelled'
+    | 'terminated' | 'timed_out' | 'continued_as_new';
+}
+
+export type NativeRunAction = 'cancel' | 'terminate';
+export type NativeRunActionResult = 'accepted' | 'not_found' | 'not_running';
+
+/** An exact Temporal target is not a Metis run or no longer accepts a stop. */
+export class MetisRunTargetError extends Error {
+  constructor(readonly reason: 'not_found' | 'not_running') {
+    super(reason);
+    this.name = 'MetisRunTargetError';
+  }
 }
 
 /** The result of a synchronous api-workflow run: apiend's body + status. */
@@ -67,6 +142,8 @@ export interface ApiRunResult {
 }
 
 export interface ExecutionPort {
+  /** The configured Temporal namespace, when this port uses Temporal. */
+  readonly namespace?: string;
   /**
    * `alreadyStarted` is the answer to a `rejectDuplicate` start whose id is
    * already taken: not an error, the point. The run the caller wanted exists.
@@ -81,16 +158,29 @@ export interface ExecutionPort {
    */
   startApiAndWait?(request: StartExecutionRequest, waitMs: number): Promise<ApiRunResult>;
   signal(executionId: string, signalName: string, payload?: Record<string, unknown>): Promise<void>;
-  cancel(executionId: string, reason?: string): Promise<void>;
+  cancel(executionId: string, reason?: string, runId?: string): Promise<void>;
   queryStatus(executionId: string): Promise<ExecutionStatusValue>;
   describe(executionId: string): Promise<Record<string, unknown>>;
   /** List executions from Temporal's visibility API (the SDK/UI view).
    *  `query` is a Temporal visibility filter (e.g. `ExecutionStatus="Running"`). */
   list?(query?: { limit?: number; query?: string }): Promise<TemporalExecutionSummary[]>;
+  /** A single Visibility page. The cursor is opaque and must be reused with the same query. */
+  listPage?(options: { limit: number; query?: string; cursor?: string }): Promise<{
+    items: TemporalExecutionSummary[];
+    cursor?: string;
+  }>;
+  /** An exact, non-Metis run only. No generic inputs, results or signal payloads. */
+  nativeRunTrace?(workflowId: string, runId: string): Promise<NativeRunTrace | undefined>;
+  /** Submit a reply to the supported greeting demo, not an arbitrary update or signal. */
+  replyToNativeGreeting?(workflowId: string, runId: string, reply: string): Promise<NativeGreetingReplyResult>;
+  /** Stop only the specified, non-Metis run. Never follow a workflow ID to its latest run. */
+  nativeRunAction?(
+    action: NativeRunAction, workflowId: string, runId: string, reason?: string,
+  ): Promise<NativeRunActionResult>;
   /** Hard stop (Temporal terminate) - unlike cancel, the workflow gets no say. */
-  terminate?(executionId: string, reason?: string): Promise<void>;
+  terminate?(executionId: string, reason?: string, runId?: string): Promise<void>;
   /** Reset the execution to its first workflow task (re-run from the top). */
-  reset?(executionId: string, reason?: string): Promise<{ runId: string }>;
+  reset?(executionId: string, reason?: string, runId?: string): Promise<{ runId: string }>;
   /** Visibility counts by execution status (mission control's headline row). */
   countByStatus?(): Promise<Record<string, number>>;
   /** Worker/queue health: the pollers currently polling the task queue,

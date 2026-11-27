@@ -24,6 +24,7 @@
 import { useEffect, useState } from 'react';
 import type { WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import { checkValueOf, modeOf, OPERATORS, type Condition } from './switch-builder-config.js';
 import { ValueInput } from './SwitchBuilder.js';
 
@@ -51,6 +52,7 @@ function seedRows(config: Record<string, unknown>): Condition[] {
 const blank = (): Condition => ({ property: '', checkOperator: '===', value: '', value2: '' });
 
 export function FilterBuilder({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [rows, setRows] = useState<Condition[]>(() =>
     seedRows((node.data?.config ?? {}) as Record<string, unknown>),
@@ -78,24 +80,24 @@ export function FilterBuilder({ node }: { node: WorkflowNode }) {
     <div className="switch-conds filter-builder" data-field="filterBuilder">
       {rows.map((row, index) => (
         <div className="switch-cond" key={index}>
-          <span className="switch-when">{index === 0 ? 'Keep' : 'and'}</span>
+          <span className="switch-when">{t(index === 0 ? 'Keep' : 'and')}</span>
           <input
             className="logic-field mono"
             type="text"
             value={row.property}
-            placeholder="field, e.g. status"
-            aria-label="Element field"
+            placeholder={t('field, e.g. {name}', { name: 'status' })}
+            aria-label={t('Element field')}
             onChange={(event) => patch(index, { property: event.target.value })}
           />
           <select
             className="kv-op"
             value={row.checkOperator}
-            aria-label="Operator"
+            aria-label={t('Operator')}
             onChange={(event) => patch(index, { checkOperator: event.target.value })}
           >
             {OPERATORS.map((operator) => (
               <option key={operator.value} value={operator.value}>
-                {operator.label}
+                {t(operator.label)}
               </option>
             ))}
           </select>
@@ -103,7 +105,7 @@ export function FilterBuilder({ node }: { node: WorkflowNode }) {
           <button
             type="button"
             className="btn btn-sm kv-remove"
-            aria-label="Remove condition"
+            aria-label={t('Remove condition')}
             onClick={() => commit(rows.filter((_, i) => i !== index))}
           >
             ×
@@ -111,10 +113,10 @@ export function FilterBuilder({ node }: { node: WorkflowNode }) {
         </div>
       ))}
       <button type="button" className="btn btn-sm" onClick={() => commit([...rows, blank()])}>
-        Add condition
+        {t('Add condition')}
       </button>
       <p className="help">
-        Elements passing every condition go to <strong>Kept</strong>; the rest to <strong>Discarded</strong>.
+        {t('Elements passing every condition go to Kept; the rest to Discarded.')}
         An empty side&apos;s branch does not run.
       </p>
     </div>

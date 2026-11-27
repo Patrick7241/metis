@@ -26,6 +26,7 @@ import { CredentialInputs } from './CredentialInputs.js';
 import { credentialFields, fieldsForScheme } from './credential-fields.js';
 import { useConnectionTest } from './health.js';
 import { TestRow } from './TestRow.js';
+import { useI18n } from '../i18n.js';
 
 /** The searchable, branded catalogue grid for picking a service. */
 function ServicePicker({
@@ -35,6 +36,7 @@ function ServicePicker({
   connectors: ConnectorDef[];
   onPick(service: ConnectorDef): void;
 }) {
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const results = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -45,8 +47,8 @@ function ServicePicker({
     <div className="svc-pick">
       <input
         className="svc-search"
-        placeholder={`Search ${connectors.length} services…`}
-        aria-label="Search services"
+        placeholder={t('Search {count} services…', { count: connectors.length })}
+        aria-label={t('Search services')}
         value={q}
         onChange={(event) => setQ(event.target.value)}
       />
@@ -63,7 +65,7 @@ function ServicePicker({
             <span className="svc-name">{c.name}</span>
           </button>
         ))}
-        {results.length === 0 && <p className="help">No service matches “{q}”.</p>}
+        {results.length === 0 && <p className="help">{t('No service matches “{query}”.', { query: q })}</p>}
       </div>
     </div>
   );
@@ -94,12 +96,13 @@ export function AddConnector({
   onCreated(): void;
   onCancel(): void;
 }) {
+  const { t } = useI18n();
   const [connClass, setConnClass] = useState<ConnClass>('service');
   const [service, setService] = useState<ConnectorDef>();
   const [name, setName] = useState('');
   const [values, setValues] = useState<Record<string, string>>({ authMethod: 'bearer', engine: 'postgres' });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
   const { health, setHealth, test } = useConnectionTest();
 
   const set = (key: string, value: string) => setValues((current) => ({ ...current, [key]: value }));
@@ -129,12 +132,12 @@ export function AddConnector({
 
   const save = async () => {
     setBusy(true);
-    setError(undefined);
+    setError(false);
     try {
       await api.createConnection(payload());
       onCreated();
     } catch {
-      setError('could not create the connection');
+      setError(true);
       setBusy(false);
     }
   };
@@ -143,8 +146,8 @@ export function AddConnector({
   const canSave = name.trim() !== '' && !busy && (connClass !== 'service' || service !== undefined);
 
   return (
-    <div className="conn-form" role="group" aria-label="Connect a service">
-      <div className="conn-classes" role="tablist" aria-label="Connection type">
+    <div className="conn-form" role="group" aria-label={t('Connect a service')}>
+      <div className="conn-classes" role="tablist" aria-label={t('Connection type')}>
         {CLASSES.map((c) => (
           <button
             key={c.key}
@@ -154,8 +157,8 @@ export function AddConnector({
             className={`conn-class${connClass === c.key ? ' active' : ''}`}
             onClick={() => pickClass(c.key)}
           >
-            <span className="conn-class-label">{c.label}</span>
-            <span className="conn-class-hint">{c.hint}</span>
+            <span className="conn-class-label">{t(c.label)}</span>
+            <span className="conn-class-hint">{t(c.hint)}</span>
           </button>
         ))}
       </div>
@@ -172,17 +175,17 @@ export function AddConnector({
                 <div className="conn-chosen-url">{service.baseUrl}</div>
               </div>
               <button type="button" className="btn btn-ghost btn-sm conn-change" onClick={() => setService(undefined)}>
-                Change
+                {t('Change')}
               </button>
             </div>
           )}
 
           <div className="field">
-            <label htmlFor="add-name">Connection name</label>
+            <label htmlFor="add-name">{t('Connection name')}</label>
             <input
               id="add-name"
               value={name}
-              placeholder={service ? `${service.name} (production)` : 'e.g. Production'}
+              placeholder={service ? t('{name} (production)', { name: service.name }) : t('e.g. Production')}
               onChange={(event) => setName(event.target.value)}
             />
           </div>
@@ -194,7 +197,7 @@ export function AddConnector({
           {connClass === 'rest' && (
             <>
               <div className="field">
-                <label htmlFor="add-baseUrl">Base URL</label>
+                <label htmlFor="add-baseUrl">{t('Base URL')}</label>
                 <input
                   id="add-baseUrl"
                   placeholder="https://api.example.com"
@@ -203,11 +206,11 @@ export function AddConnector({
                 />
               </div>
               <div className="field">
-                <label htmlFor="add-authMethod">Authentication</label>
+                <label htmlFor="add-authMethod">{t('Authentication')}</label>
                 <select id="add-authMethod" value={values.authMethod || 'bearer'} onChange={(e) => set('authMethod', e.target.value)}>
-                  <option value="bearer">Bearer token</option>
-                  <option value="api_key">API key header</option>
-                  <option value="basic">Basic auth</option>
+                  <option value="bearer">{t('Bearer token')}</option>
+                  <option value="api_key">{t('API key header')}</option>
+                  <option value="basic">{t('Basic auth')}</option>
                 </select>
               </div>
               <CredentialInputs fields={restFields} values={values} onChange={set} idPrefix="add" />
@@ -221,7 +224,7 @@ export function AddConnector({
           {connClass === 'database' && (
             <>
               <div className="field">
-                <label htmlFor="add-engine">Engine</label>
+                <label htmlFor="add-engine">{t('Engine')}</label>
                 <select id="add-engine" value={values.engine || 'postgres'} onChange={(e) => set('engine', e.target.value)}>
                   <option value="postgres">PostgreSQL</option>
                   <option value="mysql">MySQL</option>
@@ -234,7 +237,7 @@ export function AddConnector({
 
           {error && (
             <p className="field-error" role="alert">
-              {error}
+              {t('could not create the connection')}
             </p>
           )}
         </div>
@@ -242,13 +245,13 @@ export function AddConnector({
 
       {(connClass !== 'service' || service) && (
         <div className="conn-form-foot">
-          <TestRow health={health} onTest={() => void testEntered()} label="Test connection" />
+          <TestRow health={health} onTest={() => void testEntered()} label={t('Test connection')} />
           <div className="conn-form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={!canSave}>
-              {busy ? 'Connecting…' : 'Connect'}
+              {t(busy ? 'Connecting…' : 'Connect')}
             </button>
           </div>
         </div>

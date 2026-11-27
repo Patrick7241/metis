@@ -14,220 +14,188 @@
  * limitations under the License.
  */
 
-/**
- * The overview landing: the day's shape of things, computed on the client from
- * the workflow, execution and connection lists (no new backend). Stat cards,
- * a 14-day activity chart, what needs attention, the busiest workflows and the
- * most recent runs - each a link into the surface that explains it.
- */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { api } from './api.js';
-import { computeOverview, type Overview as OverviewData } from './overview-stats.js';
+import type { TemporalExecution } from './api.js';
+import { getOperateSummary, listTemporalExecutions, temporalRunHref, type OperateSummary } from './runs/temporal-api.js';
 import { Icon } from './ui/Icon.js';
+import { statusText, useI18n, type Message } from './i18n.js';
+import { ConsoleHeader } from './ui/ConsoleHeader.js';
+import { timeAgo } from './runs/format.js';
+import { temporalWebUiHref } from './runs/temporal-ui.js';
 
-function greeting(now: Date): string {
-  const hour = now.getHours();
-  if (hour < 5) return 'Working late';
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
+const RECENT_LIMIT = 10;
+const HEADLINES = [
+  { key: 'total', label: 'Total runs', filter: '', icon: 'list' },
+  { key: 'running', label: 'Running', filter: 'Running', icon: 'play' },
+  { key: 'completed', label: 'Completed', filter: 'Completed', icon: 'check' },
+  { key: 'failed', label: 'Failed', filter: 'Failed', icon: 'alert' },
+] as const;
+const OTHER_STATUSES = [
+  ['canceled', 'Canceled', 'Canceled'], ['terminated', 'Terminated', 'Terminated'],
+  ['timedout', 'Timed out', 'TimedOut'], ['continuedasnew', 'Continued as new', 'ContinuedAsNew'],
+] as const;
 
-function headlineFor(data: OverviewData): string {
-  if (data.failedRuns > 0) {
-    const plural = data.failedRuns > 1 ? 'runs' : 'run';
-    return `Mostly smooth - ${data.failedRuns} ${plural} could use a look.`;
-  }
-  const plural = data.activeWorkflows === 1 ? 'workflow is' : 'workflows are';
-  return `Your ${data.activeWorkflows} active ${plural} running smoothly.`;
-}
+type LoadState<T> = { state: 'loading' | 'error' } | { state: 'ready'; data: T };
 
-/** The status dot class for a recent run. */
-function runDot(status: string): string {
-  if (status === 'failed') return 'fail';
-  if (status === 'running') return 'run';
-  return 'ok';
-}
-
-function StatCard({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
-  const className = tone ? `ov-stat ov-${tone}` : 'ov-stat';
+function ExecutionCounts({ counts }: { counts: Record<string, number> }) {
+  const { locale, t } = useI18n();
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   return (
-    <div className={className}>
-      <span className="ov-stat-val">{value}</span>
-      <span className="ov-stat-label">{label}</span>
-      {sub && <span className="ov-stat-sub">{sub}</span>}
-    </div>
+    <section className="console-panel overview-counts" aria-label={t('Temporal run counts')}>
+      <header className="console-panel-head">
+        <div><h2>{t('Execution status')}</h2><p>{t('Counts come from Temporal Visibility and may lag briefly.')}</p></div>
+      </header>
+      <div className="ov-stats">
+        {HEADLINES.map(({ key, label, filter, icon }) => (
+          <Link key={key} className={`ov-stat ov-stat-${key}`} to={filter ? `/operate?status=${filter}` : '/operate'}>
+            <span className="ov-stat-label"><Icon name={icon} size={16} /> {t(label)}</span>
+            <span className="ov-stat-val">{(key === 'total' ? total : counts[key] ?? 0).toLocaleString(locale)}</span>
+          </Link>
+        ))}
+      </div>
+      <details className="overview-breakdown">
+        <summary>{t('All statuses')}</summary>
+        <ul>
+          {OTHER_STATUSES.map(([key, label, filter]) => (
+            <li key={key}><Link to={`/operate?status=${filter}`}>{t(label)} <strong>{(counts[key] ?? 0).toLocaleString(locale)}</strong></Link></li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+function RecentRuns({ runs }: { runs: TemporalExecution[] }) {
+  const { locale, t } = useI18n();
+  if (runs.length === 0) return <p className="overview-empty">{t('No runs found in the connected Temporal namespace.')}</p>;
+  const now = Date.now();
+  return (
+    <ul className="ov-recent-list">
+      {runs.map((run) => {
+        const title = run.workflowName ?? run.workflowId;
+        const href = temporalRunHref(run);
+        const status = run.runState === 'waiting' ? 'waiting' : run.status;
+        return (
+          <li className="ov-recent-row" key={JSON.stringify([run.workflowId, run.runId])}>
+            <span className="console-icon" aria-hidden="true"><Icon name={run.metisWorkflowId ? 'workflow' : 'play'} size={15} /></span>
+            <div className="ov-run-identity">
+              {href ? <Link className="ov-recent-name" to={href} state={{ from: '/' }} title={run.workflowId}>{title}</Link>
+                : <span className="ov-recent-name" title={run.workflowId}>{title}</span>}
+              <span className="ov-run-type" title={`${run.type} · ${run.runId}`}>
+                {run.source === 'metis' || run.metisWorkflowId ? 'Metis' : t('Native Temporal')}{run.type && ` · ${run.type}`}
+                <span className="mono"> · {run.runId.slice(0, 8)}</span>
+              </span>
+            </div>
+            <div className="ov-run-end">
+              <span className={`status status-${status}`}>{statusText(status, t)}</span>
+              {run.startTime && <time dateTime={run.startTime} title={run.startTime}>{timeAgo(run.startTime, now, locale)}</time>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function QueueCard({ queue }: { queue: OperateSummary['queue'] | undefined }) {
+  const { t } = useI18n();
+  let label: Message = 'Worker status unavailable';
+  let health = 'unknown';
+  const pollers = queue?.pollers.length ?? 0;
+  if (queue) {
+    health = pollers > 0 ? 'ok' : 'no-pollers';
+    label = pollers === 1 ? '{count} active poller' : '{count} active pollers';
+    if (!pollers) label = 'No pollers for this queue';
+  }
+  return (
+    <section className="console-panel overview-queue" aria-labelledby="overview-queue">
+      <header className="console-panel-head"><h2 id="overview-queue">{t('Metis task queue')}</h2><Icon name="computer" size={16} /></header>
+      <div className="queue-body">
+        {queue && <span className="mono">{queue.taskQueue}</span>}
+        <p className="queue-health" data-health={health}>
+          <Icon name={pollers ? 'check' : 'info'} size={15} /> {t(label, { count: pollers })}
+        </p>
+        {queue?.backlogCount !== undefined && <p>{t('{count} queued', { count: queue.backlogCount })}</p>}
+        <p className="queue-scope">{t('Only the configured Metis queue is monitored here.')}</p>
+      </div>
+    </section>
+  );
+}
+
+function QuickAccess() {
+  const { t } = useI18n();
+  const temporal = temporalWebUiHref();
+  return (
+    <section className="console-panel quick-access" aria-labelledby="quick-access">
+      <header className="console-panel-head"><h2 id="quick-access">{t('Quick access')}</h2></header>
+      <Link to="/workflows" className="quick-row"><span className="console-icon"><Icon name="workflow" /></span>
+        <span><strong>{t('Workflows')}</strong><small>{t('Create or edit Metis workflow definitions.')}</small></span><Icon name="chevron" size={15} />
+      </Link>
+      <Link to="/reviews" className="quick-row"><span className="console-icon"><Icon name="stamp" /></span>
+        <span><strong>{t('Reviews')}</strong><small>{t('Decide requests waiting for a Metis approval.')}</small></span><Icon name="chevron" size={15} />
+      </Link>
+      {temporal && <a href={temporal} target="_blank" rel="noreferrer" className="quick-row"><span className="console-icon"><Icon name="globe" /></span>
+        <span><strong>{t('Temporal Web UI')}</strong><small>{t('Inspect the full history or manage Temporal resources there.')}</small></span><Icon name="external" size={14} />
+      </a>}
+    </section>
   );
 }
 
 export function Overview() {
-  const [data, setData] = useState<OverviewData>();
-  const [loaded, setLoaded] = useState(false);
-  const [empty, setEmpty] = useState(false);
-  // One "now" shared by the stats and the chart's weekday labels.
-  const [now] = useState(() => new Date());
+  const { t } = useI18n();
+  const [summary, setSummary] = useState<LoadState<OperateSummary>>({ state: 'loading' });
+  const [runs, setRuns] = useState<LoadState<TemporalExecution[]>>({ state: 'loading' });
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    Promise.all([
-      api.listWorkflows().catch(() => ({ items: [] })),
-      api.allExecutions().catch(() => ({ items: [] })),
-      api.connections().catch(() => ({ connections: [] })),
-    ])
-      .then(([workflows, executions, connections]) => {
-        setEmpty(workflows.items.length === 0 && executions.items.length === 0);
-        setData(
-          computeOverview({
-            workflows: workflows.items,
-            executions: executions.items,
-            connections: connections.connections,
-            now: now.toISOString(),
-          }),
-        );
-      })
-      .finally(() => setLoaded(true));
-  }, [now]);
+    let active = true;
+    // Each request can fail independently: a metrics error must not hide runs.
+    getOperateSummary().then(
+      (data) => { if (active) setSummary({ state: 'ready', data }); },
+      () => { if (active) setSummary({ state: 'error' }); },
+    );
+    listTemporalExecutions({ limit: RECENT_LIMIT }).then(
+      ({ items }) => { if (active) setRuns({ state: 'ready', data: items }); },
+      () => { if (active) setRuns({ state: 'error' }); },
+    );
+    return () => { active = false; };
+  }, [refresh]);
 
-  // The bars are the last 14 UTC days ending today (see overview-stats); label
-  // each with the first letter of its actual weekday.
-  const dayLetter = (daysAgo: number) =>
-    'SMTWTFS'[new Date(now.getTime() - daysAgo * 86_400_000).getUTCDay()];
-  const max = data ? Math.max(1, ...data.activity) : 1;
-  const headline = data ? headlineFor(data) : 'Your workflows at a glance';
+  const stats = summary.state === 'ready' ? summary.data : undefined;
+  const counts = stats?.counts;
 
   return (
-    <main className="shell-main ov-page" aria-label="Overview">
-      <header className="page-hero ov-hero">
-        <div>
-          <p className="ov-greet">{greeting(new Date())}</p>
-          <h1 className="page-title ov-headline">{headline}</h1>
-        </div>
-        <Link className="btn btn-primary" to="/workflows/new">
-          <Icon name="plus" size={14} /> New workflow
-        </Link>
-      </header>
+    <main className="shell-main ov-page console-page" aria-label={t('Overview')}>
+      <ConsoleHeader area={t('Workspace')} icon="grid" title={t('Temporal Overview')}
+        description={t('Monitor the connected namespace. Build definitions in Metis or inspect runs started in either system.')}
+      >
+        {stats?.namespace && <span className="namespace-tag" title={t('Connected namespace')}><Icon name="database" size={14} /><span className="mono">{stats.namespace}</span></span>}
+        <button type="button" className="btn btn-icon" aria-label={t('Refresh')} title={t('Refresh')} onClick={() => {
+          setSummary({ state: 'loading' });
+          setRuns({ state: 'loading' });
+          setRefresh((n) => n + 1);
+        }}>
+          <Icon name="refresh" size={16} />
+        </button>
+      </ConsoleHeader>
 
-      {loaded && empty && (
-        <div className="conn-empty">
-          <div className="conn-empty-mark" aria-hidden="true">
-            <Icon name="workflow" size={28} />
-          </div>
-          <h2>Nothing running yet</h2>
-          <p>Build your first workflow: add steps, connect them, press Run.</p>
-          <Link className="btn btn-primary" to="/workflows/new">
-            Create a workflow
-          </Link>
-        </div>
-      )}
-
-      {data && !empty && (
-        <>
-          <div className="ov-stats">
-            <StatCard label="Active workflows" value={String(data.activeWorkflows)} sub={`${data.totalWorkflows} total`} />
-            <StatCard label="Total runs" value={String(data.totalRuns)} sub="across all workflows" />
-            <StatCard
-              label="Success rate"
-              value={`${data.successRate}%`}
-              sub={`${data.failedRuns} failed`}
-              tone={data.successRate >= 95 ? 'good' : 'warn'}
-            />
-            <StatCard label="Connected tools" value={String(data.connectedTools)} />
-          </div>
-
-          <div className="ov-grid">
-            <section className="ov-card ov-activity" aria-labelledby="ov-act-h">
-              <h2 className="ov-card-title" id="ov-act-h">
-                <Icon name="refresh" size={14} /> Last 14 days
-              </h2>
-              <div className="ov-bars" role="img" aria-label="Daily runs over the last 14 days">
-                {data.activity.map((value, index) => (
-                  <div className="ov-bar-col" key={index}>
-                    <div className="ov-bar" style={{ height: `${Math.round((value / max) * 100)}%` }} title={`${value} runs`} />
-                    <span className="ov-bar-day">
-                      {index % 2 === 1 ? dayLetter(data.activity.length - 1 - index) : ''}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className={`ov-card ov-attn${data.needsAttention.length === 0 ? ' ov-clear' : ''}`} aria-labelledby="ov-attn-h">
-              <h2 className="ov-card-title" id="ov-attn-h">
-                <Icon name={data.needsAttention.length ? 'alert' : 'check'} size={14} />
-                {data.needsAttention.length ? 'Needs attention' : 'All clear'}
-              </h2>
-              {data.needsAttention.length === 0 ? (
-                <p className="ov-muted">No failed runs. Everything is humming along.</p>
-              ) : (
-                <ul className="ov-attn-list">
-                  {data.needsAttention.map((run) => (
-                    <li className="ov-attn-item" key={run.executionId}>
-                      <span className="ov-attn-info">
-                        <strong>{run.name}</strong>
-                        <span>Run failed</span>
-                      </span>
-                      <Link className="btn btn-soft btn-sm" to={`/executions/${run.executionId}`}>
-                        Inspect
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="ov-card ov-top" aria-labelledby="ov-top-h">
-              <h2 className="ov-card-title" id="ov-top-h">
-                <Icon name="workflow" size={14} /> Busiest workflows
-              </h2>
-              {data.busiest.length === 0 ? (
-                <p className="ov-muted">No runs yet.</p>
-              ) : (
-                <ul className="ov-top-list">
-                  {data.busiest.map((workflow) => (
-                    <li key={workflow.workflowId}>
-                      <Link className="ov-top-row" to={`/workflows/${workflow.workflowId}/runs`}>
-                        <span className="ov-top-name">{workflow.name}</span>
-                        <span className="ov-top-track" aria-hidden="true">
-                          <span
-                            className="ov-top-fill"
-                            style={{ width: `${Math.max(6, Math.round((workflow.runs / data.busiest[0]!.runs) * 100))}%` }}
-                          />
-                        </span>
-                        <span className="ov-top-count mono">{workflow.runs}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="ov-card ov-recent" aria-labelledby="ov-rec-h">
-              <h2 className="ov-card-title" id="ov-rec-h">
-                <Icon name="clock" size={14} /> Recent runs
-              </h2>
-              {data.recent.length === 0 ? (
-                <p className="ov-muted">No runs yet.</p>
-              ) : (
-                <ul className="ov-recent-list">
-                  {data.recent.map((run) => (
-                    <li className="ov-recent-row" key={run.executionId}>
-                      {/* Decorative: the status word is shown alongside. */}
-                      <span className={`ov-run-dot ${runDot(run.status)}`} aria-hidden="true" />
-                      <Link className="ov-recent-name" to={`/executions/${run.executionId}`}>
-                        {run.name}
-                      </Link>
-                      <span className="ov-recent-when">{run.status}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <Link className="ov-link" to="/operate">
-                View all runs
-              </Link>
-            </section>
-          </div>
-        </>
-      )}
+      {summary.state === 'loading' && <p role="status">{t('Loading Temporal counts…')}</p>}
+      {summary.state === 'error' && <p role="alert" className="run-error">{t('Could not load Temporal counts.')}</p>}
+      {summary.state === 'ready' && !counts && <p className="ov-muted">{t('Temporal counts are unavailable.')}</p>}
+      {counts && <ExecutionCounts counts={counts} />}
+      <div className="overview-grid">
+        <section className="console-panel overview-recent" aria-labelledby="ov-recent-h">
+          <header className="console-panel-head">
+            <h2 id="ov-recent-h">{t('Recent runs')}</h2>
+            <Link className="console-text-link" to="/operate">{t('View all runs')} <Icon name="chevron" size={14} /></Link>
+          </header>
+          {runs.state === 'loading' && <p role="status" className="overview-empty">{t('Loading recent Temporal runs…')}</p>}
+          {runs.state === 'error' && <p role="alert" className="run-error overview-empty">{t('Could not load recent Temporal runs.')}</p>}
+          {runs.state === 'ready' && <RecentRuns runs={runs.data} />}
+        </section>
+        <div className="overview-aside"><QueueCard queue={stats?.queue} /><QuickAccess /></div>
+      </div>
     </main>
   );
 }

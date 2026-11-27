@@ -45,6 +45,8 @@ import { toast } from '../../toast-store.js';
 import { useFlow } from '../../flow-store.js';
 import { type CatalogueEntry, type WorkflowNode } from '../../api.js';
 import { validateCode, type SyntaxVerdict } from '../../code-api.js';
+import { statusText, useI18n } from '../../i18n.js';
+import { stepDisplayName } from '../node-copy.js';
 
 /** Which config key holds the source, honouring the deprecated alias. */
 function sourceField(node: WorkflowNode): 'code' | 'script' {
@@ -85,6 +87,7 @@ export function CodeWorkbench({
   catalogue: CatalogueEntry[];
   onClose(): void;
 }) {
+  const { locale, t } = useI18n();
   const flow = useFlow();
   const field = sourceField(node);
   const value = String(node.data?.config?.[field] ?? '');
@@ -92,8 +95,8 @@ export function CodeWorkbench({
   const test = useTestRun(node, async () => (await flow.save()) ?? flow.workflowId);
 
   const sources = useMemo(
-    () => collectUpstreamVariables({ nodeId: node.id, nodes: flow.nodes, edges: flow.edges, catalogue }),
-    [node.id, flow.nodes, flow.edges, catalogue],
+    () => collectUpstreamVariables({ nodeId: node.id, nodes: flow.nodes, edges: flow.edges, catalogue, locale }),
+    [node.id, flow.nodes, flow.edges, catalogue, locale],
   );
 
   // Whatever the last run blamed.
@@ -145,10 +148,10 @@ export function CodeWorkbench({
   }, [check, runLine, test.nodeLog]);
 
   return (
-    <Modal title={`Edit ${node.data?.label ?? 'step'}`} onClose={onClose} wide>
+    <Modal title={t('Edit {name}', { name: stepDisplayName(node.type, node.data?.label, entry, locale) })} onClose={onClose} wide>
       <div className="workbench">
-        <section className="workbench-io" aria-label="What this step receives">
-          <h3 className="workbench-heading">What it receives</h3>
+        <section className="workbench-io" aria-label={t('What this step receives')}>
+          <h3 className="workbench-heading">{t('What it receives')}</h3>
           <VariablePalette
             sources={sources}
             onInsert={(reference) => {
@@ -162,15 +165,15 @@ export function CodeWorkbench({
                 return;
               }
               navigator.clipboard?.writeText(reference)?.catch(() => undefined);
-              toast.info('Reference copied - click into the code to insert it directly');
+              toast.info(t('Reference copied - click into the code to insert it directly'));
             }}
           />
         </section>
 
-        <section className="workbench-code" aria-label="The code">
+        <section className="workbench-code" aria-label={t('The code')}>
           <CodeEditor
             id="workbench-code"
-            ariaLabel="Code"
+            ariaLabel={t('Code')}
             value={value}
             onChange={(next) => flow.updateConfigField(node.id, field, next === '' ? undefined : next)}
             language={language}
@@ -180,20 +183,19 @@ export function CodeWorkbench({
           />
         </section>
 
-        <section className="workbench-run" aria-label="Test this step">
+        <section className="workbench-run" aria-label={t('Test this step')}>
           <label className="field-label" htmlFor="workbench-input">
-            Sample input
+            {t('Sample input')}
           </label>
           <p className="help">
-            Stands in for the data an earlier step would pass. It arrives in your code as
-            <code> input</code>.
+            {t('Stands in for the data an earlier step would pass. It arrives in your code as input.')}
           </p>
           <textarea
             id="workbench-input"
             className="mono"
             rows={3}
             value={input}
-            aria-label="Sample input JSON"
+            aria-label={t('Sample input JSON')}
             onChange={(event) => setInput(event.target.value)}
           />
           <div className="workbench-actions">
@@ -203,11 +205,11 @@ export function CodeWorkbench({
               onClick={() => void validate(value)}
               disabled={checking || value.trim() === ''}
             >
-              {checking ? 'Checking' : 'Validate'}
+              {t(checking ? 'Checking' : 'Validate')}
             </button>
             {check && (
               <span className={check.ok ? 'check-ok' : 'check-bad'} role="status">
-                {check.ok ? 'Parses' : verdictText(check)}
+                {check.ok ? t('Parses') : verdictText(check)}
               </span>
             )}
           </div>
@@ -221,7 +223,7 @@ export function CodeWorkbench({
             }}
             disabled={test.phase === 'running'}
           >
-            {test.phase === 'running' ? 'Running' : 'Run this step'}
+            {t(test.phase === 'running' ? 'Running' : 'Run this step')}
           </button>
 
           {test.message && (
@@ -233,7 +235,7 @@ export function CodeWorkbench({
             <div className="test-result">
               <div className="test-status">
                 <span className={`run-dot status-${test.status}`} aria-hidden="true" />
-                Run {test.status}
+                {t('Run {status}', { status: statusText(test.status, t) })}
               </div>
               {test.nodeLog?.output !== undefined && (
                 <pre className="mono test-output">{stringify(test.nodeLog.output)}</pre>
@@ -247,8 +249,8 @@ export function CodeWorkbench({
           )}
         </section>
 
-        <section className="workbench-io" aria-label="What this step passes on">
-          <h3 className="workbench-heading">What it passes on</h3>
+        <section className="workbench-io" aria-label={t('What this step passes on')}>
+          <h3 className="workbench-heading">{t('What it passes on')}</h3>
           <OutputsPanel node={node} entry={entry} />
         </section>
       </div>

@@ -16,6 +16,7 @@
 import { createPortal } from 'react-dom';
 import { useToasts, type ToastVariant } from '../toast-store.js';
 import { Icon, type IconName } from './Icon.js';
+import { useI18n } from '../i18n.js';
 
 const VARIANT_ICON: Record<ToastVariant, IconName> = {
   success: 'check',
@@ -25,15 +26,16 @@ const VARIANT_ICON: Record<ToastVariant, IconName> = {
 
 /** The toast host: mounted once in the shell, announced politely. */
 export function Toasts() {
+  const { t } = useI18n();
   const toasts = useToasts((state) => state.toasts);
   const dismiss = useToasts((state) => state.dismiss);
   return createPortal(
     <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.variant}`}>
-          <Icon name={VARIANT_ICON[t.variant]} className="toast-icon" />
-          <span className="toast-message">{t.message}</span>
-          <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
+      {toasts.map((item) => (
+        <div key={item.id} className={`toast toast-${item.variant}`}>
+          <Icon name={VARIANT_ICON[item.variant]} className="toast-icon" />
+          <span className="toast-message">{item.message}</span>
+          <button type="button" className="toast-close" aria-label={t('Dismiss')} onClick={() => dismiss(item.id)}>
             <Icon name="x" size={14} />
           </button>
         </div>

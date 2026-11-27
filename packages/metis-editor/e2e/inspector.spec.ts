@@ -25,7 +25,7 @@ import { login, addStep, setEditorValue } from './helpers.js';
 
 test('three differently-shaped entries render from their schemas alone', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-shapes/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   const inspector = page.locator('.inspector');
   const name = inspector.getByLabel('Step name');
 
@@ -57,7 +57,7 @@ test('three differently-shaped entries render from their schemas alone', async (
 
 test('edits merge live, save and read back exactly', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-http/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
@@ -83,7 +83,7 @@ test('edits merge live, save and read back exactly', async ({ page }) => {
 
 test('the headers editor adds and edits rows', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-headers/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -100,7 +100,7 @@ test('the headers editor adds and edits rows', async ({ page }) => {
 
 test('an invalid JSON object field is rejected inline as you type', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-json/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -112,7 +112,7 @@ test('an invalid JSON object field is rejected inline as you type', async ({ pag
 
 test('the tabs are a keyboard-operable tablist', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-tabs/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -130,7 +130,7 @@ test('the tabs are a keyboard-operable tablist', async ({ page }) => {
 
 test('the palette lists node types, not a connector; a bound node picks a connection', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-connector-scope/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   const inspector = page.locator('.inspector');
 
   // `connector` is not-a-node: the library offers node TYPES, never a Connector node.
@@ -152,7 +152,7 @@ test('the palette lists node types, not a connector; a bound node picks a connec
 
 test('a wired-connector node is a bespoke step: operation enum + a connection', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-github/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   const inspector = page.locator('.inspector');
 
   // GitHub is a droppable node type generated from the connector catalogue.
@@ -173,7 +173,7 @@ test('a wired-connector node is a bespoke step: operation enum + a connection', 
 
 test('a connector node renders a field per operation parameter', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-op-params/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   const inspector = page.locator('.inspector');
   await addStep(page, /GitHub/);
   await page.locator('.metis-node').first().click();
@@ -196,7 +196,7 @@ test('a connector node renders a field per operation parameter', async ({ page }
 
 test('a connection is created + tested in a modal, then tested from the inspector', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-database/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   const inspector = page.locator('.inspector');
 
   await addStep(page, /^Data/);
@@ -238,7 +238,7 @@ test('a connection is created + tested in a modal, then tested from the inspecto
 
 test('the inspector is always the wide panel (no user/developer mode)', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-modes/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
 
@@ -253,7 +253,7 @@ test('the inspector is always the wide panel (no user/developer mode)', async ({
 
 test('removing a step asks for confirmation; cancel keeps it', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-remove/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -274,7 +274,7 @@ test('removing a step asks for confirmation; cancel keeps it', async ({ page }) 
 
 test('a schema with no required fields renders everything up front (no disclosure)', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-disclosure-edge/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Wait Until/);
   await page.locator('.metis-node').first().click();
   const configure = page.locator('.inspector .ins-region[aria-label="Configure"]');
@@ -291,7 +291,7 @@ test('a schema with no required fields renders everything up front (no disclosur
 // other type - which is the half that would rot unnoticed without these.
 test('the Test tab runs this step alone and shows its output', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-test-run/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -309,7 +309,7 @@ test('the Test tab runs this step alone and shows its output', async ({ page }) 
 
 test('the Test tab surfaces a failing step with its error', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-test-fail/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -327,7 +327,7 @@ test('the Test tab surfaces a failing step with its error', async ({ page }) => 
 
 test('the History tab lists runs and expands to this step logs', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-history-tab/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -347,7 +347,7 @@ test('the History tab lists runs and expands to this step logs', async ({ page }
 
 test('the Policy tab round-trips through save and reload', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/inspector-policy-trip/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');

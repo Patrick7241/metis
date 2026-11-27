@@ -25,6 +25,7 @@
 import { useEffect, useState } from 'react';
 import type { WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import {
   blankGroup,
   blankLeaf,
@@ -47,6 +48,7 @@ function LeafView({
   onChange: (node: PredicateNode) => void;
   onRemove: () => void;
 }) {
+  const { t } = useI18n();
   const leaf = node.leaf as LeafPredicate;
   const setLeaf = (patch: Partial<LeafPredicate>) => onChange({ leaf: { ...leaf, ...patch } });
   return (
@@ -56,33 +58,33 @@ function LeafView({
         type="text"
         value={leaf.lhs}
         placeholder="ctx.input.amount"
-        aria-label="Field to check"
+        aria-label={t('Field to check')}
         onChange={(event) => setLeaf({ lhs: event.target.value })}
       />
       <select
         className="kv-op"
         value={leaf.op}
-        aria-label="Operator"
+        aria-label={t('Operator')}
         onChange={(event) => setLeaf({ op: event.target.value })}
       >
         {LEAF_OPERATORS.map((operator) => (
           <option key={operator.value} value={operator.value}>
-            {operator.label}
+            {t(operator.label)}
           </option>
         ))}
       </select>
       {LEAF_NOVALUE.has(leaf.op) ? (
-        <span className="switch-novalue">(no value)</span>
+        <span className="switch-novalue">{t('(no value)')}</span>
       ) : (
         <input
           className="switch-val"
           value={String(leaf.rhs ?? '')}
-          placeholder="value"
-          aria-label="Compared to"
+          placeholder={t('value')}
+          aria-label={t('Compared to')}
           onChange={(event) => setLeaf({ rhs: event.target.value })}
         />
       )}
-      <button type="button" className="btn btn-sm kv-remove" aria-label="Remove condition" onClick={onRemove}>
+      <button type="button" className="btn btn-sm kv-remove" aria-label={t('Remove condition')} onClick={onRemove}>
         ×
       </button>
     </div>
@@ -100,6 +102,7 @@ function GroupView({
   onRemove?: () => void;
   depth: number;
 }) {
+  const { t } = useI18n();
   const children = node.children ?? [];
   const withChildren = (next: PredicateNode[]) => onChange({ ...node, children: next });
   const patchChild = (index: number, child: PredicateNode) =>
@@ -109,7 +112,7 @@ function GroupView({
   return (
     <div className={`pred-group depth-${Math.min(depth, 4)}`} role="group">
       <div className="pred-group-head">
-        <div className="seg" role="tablist" aria-label="Combine conditions">
+        <div className="seg" role="tablist" aria-label={t('Combine conditions')}>
           {GROUP_OPS.map((op) => (
             <button
               key={op}
@@ -119,19 +122,19 @@ function GroupView({
               className={`seg-btn${node.op === op ? ' active' : ''}`}
               onClick={() => onChange({ ...node, op })}
             >
-              {op}
+              {t(op)}
             </button>
           ))}
         </div>
         <div className="pred-group-actions">
           <button type="button" className="btn btn-sm" onClick={() => withChildren([...children, blankLeaf()])}>
-            Add condition
+            {t('Add condition')}
           </button>
           <button type="button" className="btn btn-sm" onClick={() => withChildren([...children, blankGroup()])}>
-            Add group
+            {t('Add group')}
           </button>
           {onRemove && (
-            <button type="button" className="btn btn-sm kv-remove" aria-label="Remove group" onClick={onRemove}>
+            <button type="button" className="btn btn-sm kv-remove" aria-label={t('Remove group')} onClick={onRemove}>
               ×
             </button>
           )}
@@ -156,13 +159,14 @@ function GroupView({
             />
           ),
         )}
-        {children.length === 0 && <p className="help">Add a condition or a group.</p>}
+        {children.length === 0 && <p className="help">{t('Add a condition or a group.')}</p>}
       </div>
     </div>
   );
 }
 
 export function LogicBuilder({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [tree, setTree] = useState<PredicateNode>(() =>
     seedPredicate((node.data?.config ?? {}) as Record<string, unknown>),
@@ -181,9 +185,7 @@ export function LogicBuilder({ node }: { node: WorkflowNode }) {
     <div className="logic-builder" data-field="logicBuilder">
       <GroupView node={tree} onChange={commit} depth={0} />
       <p className="help">
-        The rule tests the workflow&apos;s input (its trigger data); reference a field as
-        <span className="mono"> ctx.input.&lt;name&gt;</span>. The <strong>Yes</strong> branch runs when it
-        holds, otherwise <strong>No</strong>. (To branch on an earlier step&apos;s output, use a Switch.)
+        {t("The rule tests the workflow's input (its trigger data); reference a field as {path}. The Yes branch runs when it holds, otherwise No. (To branch on an earlier step's output, use a Switch.)", { path: 'ctx.input.<name>' })}
       </p>
     </div>
   );

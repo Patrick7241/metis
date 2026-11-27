@@ -41,7 +41,7 @@ test('a Resend node shows typed From / To / Subject / Body fields and persists t
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/resend-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Resend/);
   await page.locator('.metis-node').first().click();
@@ -78,7 +78,7 @@ test('a Resend node shows typed From / To / Subject / Body fields and persists t
 
 test('the Test tab shows the email step JSON and tests just that step', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/resend-test-tab/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Resend/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');
@@ -101,7 +101,7 @@ test('choosing sendEmail declares what the node gives (the email id), and it per
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/resend-out/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Resend/);
   await page.locator('.metis-node').first().click();
   const inspector = page.locator('.inspector');

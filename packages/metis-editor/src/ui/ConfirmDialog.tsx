@@ -15,43 +15,45 @@
  */
 import { useEffect, useRef } from 'react';
 import { Modal } from '../builder/inspector/Modal.js';
+import { useI18n } from '../i18n.js';
 
 /**
- * A guard before destructive actions. Escape and the overlay cancel (Modal
- * handles both); the confirm button takes focus so Enter confirms.
+ * A guard before destructive actions. Escape and the overlay cancel. Start
+ * on the safe choice so a repeated Enter cannot trigger a destructive action.
  */
 export function ConfirmDialog({
   title,
   body,
-  confirmLabel = 'Remove',
+  confirmLabel,
   onConfirm,
   onCancel,
+  cancelLabel,
 }: {
   title: string;
   body?: string;
   confirmLabel?: string;
   onConfirm(): void;
   onCancel(): void;
+  cancelLabel?: string;
 }) {
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  // Focus the confirm button after Modal's own panel focus runs.
+  const { t } = useI18n();
+  const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    confirmRef.current?.focus();
+    cancelRef.current?.focus();
   }, []);
   return (
     <Modal title={title} onClose={onCancel}>
       {body && <p className="confirm-body">{body}</p>}
       <div className="confirm-actions">
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
+        <button type="button" ref={cancelRef} className="btn" onClick={onCancel}>
+          {cancelLabel ?? t('Cancel')}
         </button>
         <button
           type="button"
-          ref={confirmRef}
           className="btn btn-danger"
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {confirmLabel ?? t('Remove')}
         </button>
       </div>
     </Modal>

@@ -189,6 +189,7 @@ export const CONTENT_TYPES: Record<string, string> = {
 export interface ControlServerOptions {
   runtime: MetisRuntime;
   editorDir?: string;
+  localAdminSecret?: string;
 }
 
 /**
@@ -302,6 +303,7 @@ export async function buildControlServer(options: ControlServerOptions): Promise
   const dataSources = buildDataSources();
   const app = buildCoreServer({
     identity,
+    localAdminSecret: options.localAdminSecret,
     loginLimit: {
       attempts: runtime.auth.loginAttempts,
       windowMinutes: runtime.auth.loginWindowMinutes,

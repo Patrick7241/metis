@@ -15,13 +15,23 @@
  */
 import { expect, type Page } from '@playwright/test';
 
+export const selectLanguage = async (page: Page, language: 'English' | '简体中文') => {
+  await page.getByRole('button', { name: /^(Language:|语言：)/ }).click();
+  await page.getByRole('menuitemradio', { name: language, exact: true }).click();
+};
+
 /** Sign in to the dev harness (dev-core seeds jeremy/pw) and land on Home. */
 export const login = async (page: Page) => {
   await page.goto('http://127.0.0.1:4180/login');
+  // Manually created contexts do not inherit Playwright's storage state.
+  if (await page.locator('html').getAttribute('lang') === 'zh-CN') {
+    await selectLanguage(page, 'English');
+  }
   await page.getByLabel('User').fill('jeremy');
   await page.getByLabel('Password').fill('pw');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
 };
 
 /**

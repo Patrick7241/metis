@@ -99,7 +99,7 @@ test('each capability states its own local limit, not the data one\'s', async ({
   // data." - so this is asserted where a user would see it, on the palette
   // strip, not against an API response that a failed fetch could make vacuous.
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-webhook/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   await lib.getByLabel('Find a step').fill('webhook');

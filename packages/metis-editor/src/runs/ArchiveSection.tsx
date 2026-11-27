@@ -24,52 +24,59 @@
  * closed runs past it), but it is absent on the default install because
  * retention is opt-in - so the copy below still promises no window.
  */
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { api } from '../api.js';
 import { durationBetween, timeAgo } from './format.js';
+import { statusText, useI18n } from '../i18n.js';
 
 type ArchiveRow = Awaited<ReturnType<typeof api.executionArchive>>['items'][number];
 
 export function ArchiveSection() {
-  const [rows, setRows] = useState<ArchiveRow[]>([]);
+  const { locale, t } = useI18n();
+  const location = useLocation();
+  const [result, setResult] = useState<{ rows: ArchiveRow[]; limited?: boolean }>();
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    api
-      .executionArchive()
-      .then((result) => setRows(result.items))
-      .catch(() => setRows([]));
-  }, []);
-
-  if (rows.length === 0) return null;
+  const load = async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const { items, limited } = await api.executionArchive();
+      setResult({ rows: items, limited });
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
   const now = Date.now();
   return (
-    <section aria-label="Archive" className="operate-archive">
-      <h2 className="op-section-title">Archive - beyond Temporal&apos;s memory</h2>
-      {/*
-        Deliberately no window in the copy. Retention is off unless the
-        operator sets retentionDays, so on the install this text is written
-        for, the store keeps them - full stop.
-      */}
-      <p className="help">
-        Temporal&apos;s visibility no longer lists these runs; Metis still has them, and
-        they stay fully inspectable.
-      </p>
-      <div className="runs-table-wrap">
+    <section aria-label={t('Archive')} className="operate-archive console-panel" aria-busy={loading}>
+      <header className="console-panel-head">
+        <div><h2>{t('Metis archive')}</h2><p>{t('Stored Metis runs no longer returned by Temporal Visibility. This is not Temporal Archive.')}</p></div>
+        <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void load()}>{t(!result ? 'Check archive' : 'Refresh')}</button>
+      </header>
+      {loading && <p role="status" className="console-panel-hint">{t('Checking Temporal Visibility…')}</p>}
+      {failed && <p role="alert" className="run-error console-panel-hint">{t('Could not verify which runs are no longer visible in Temporal.')}</p>}
+      {result?.limited && <p className="console-panel-hint">{t('The archive check covers the latest 100 stored Metis runs.')}</p>}
+      {!loading && !failed && result?.rows.length === 0 && <p className="overview-empty">{t('No archived runs found in this check.')}</p>}
+      {!!result?.rows.length && <div className="runs-table-wrap">
         <table className="runs-table">
           <thead>
             <tr>
-              <th>Run</th>
-              <th>Status</th>
-              <th>Started</th>
-              <th>Took</th>
+              <th>{t('Run')}</th>
+              <th>{t('Status')}</th>
+              <th>{t('Started')}</th>
+              <th>{t('Took')}</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {result.rows.map((row) => (
               <tr key={row.executionId}>
                 <td className="runs-cell-run">
-                  <Link to={`/executions/${encodeURIComponent(row.executionId)}`} state={{ from: '/operate' }}>
+                  <Link to={`/executions/${encodeURIComponent(row.executionId)}`} state={{ from: location.pathname + location.search, fromState: location.state }}>
                     {row.workflowName ?? row.executionId}
                   </Link>
                   <span className="runs-sub mono">
@@ -80,15 +87,15 @@ export function ArchiveSection() {
                   </span>
                 </td>
                 <td>
-                  <span className={`status status-${row.status}`}>{row.status}</span>
+                  <span className={`status status-${row.status}`}>{statusText(row.status, t)}</span>
                 </td>
-                <td title={row.startTime}>{timeAgo(row.startTime, now)}</td>
-                <td>{durationBetween(row.startTime, row.endTime) ?? '-'}</td>
+                <td title={row.startTime}>{timeAgo(row.startTime, now, locale)}</td>
+                <td>{durationBetween(row.startTime, row.endTime, locale) ?? '-'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </section>
   );
 }

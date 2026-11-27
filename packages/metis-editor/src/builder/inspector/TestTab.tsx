@@ -23,6 +23,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type RunLog, type WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { statusText, useI18n, type Message, type Translate } from '../../i18n.js';
 
 type Phase = 'idle' | 'running' | 'done' | 'error';
 
@@ -36,12 +37,13 @@ export function TestTab({
   node: WorkflowNode;
   onSave?: () => Promise<string | undefined>;
 }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [input, setInput] = useState('{}');
   const [phase, setPhase] = useState<Phase>('idle');
   const [status, setStatus] = useState<string>();
   const [nodeLog, setNodeLog] = useState<RunLog>();
-  const [message, setMessage] = useState<string>();
+  const [message, setMessage] = useState<{ key: Message } | { raw: string }>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -73,14 +75,18 @@ export function TestTab({
         parsed = JSON.parse(input);
       } catch {
         setPhase('error');
-        setMessage('Input must be valid JSON.');
+        setMessage({ key: 'Input must be valid JSON.' });
         return;
       }
     }
     setPhase('running');
     try {
       const workflowId = (onSave ? await onSave() : await flow.save()) ?? flow.workflowId;
-      if (!workflowId) throw new ApiError(400, 'save the workflow first');
+      if (!workflowId) {
+        setPhase('error');
+        setMessage({ key: 'save the workflow first' });
+        return;
+      }
       const started = await api.startExecution({
         workflowId,
         // Test THIS step alone: send it as a one-node graph, not the whole flow.
@@ -91,7 +97,7 @@ export function TestTab({
       void poll(started.executionId, 0);
     } catch (cause) {
       setPhase('error');
-      setMessage(cause instanceof ApiError ? cause.message : 'could not start the test run');
+      setMessage(cause instanceof ApiError ? { raw: cause.message } : { key: 'could not start the test run' });
     }
   };
 
@@ -106,22 +112,22 @@ export function TestTab({
 
   return (
     <div className="test-tab">
-      <span className="field-label">What this step sends</span>
-      <p className="help">This step&apos;s configuration, as it will be sent.</p>
+      <span className="field-label">{t('What this step sends')}</span>
+      <p className="help">{t("This step's configuration, as it will be sent.")}</p>
       <pre className="mono test-preview" data-testid="test-sends">
         {stringify(sends ?? {})}
       </pre>
 
       <label className="field-label" htmlFor="test-input">
-        Sample input
+        {t('Sample input')}
       </label>
-      <p className="help">Optional data for any upstream variables, as JSON.</p>
+      <p className="help">{t('Optional data for any upstream variables, as JSON.')}</p>
       <textarea
         id="test-input"
         className="mono"
         rows={4}
         value={input}
-        aria-label="Sample input JSON"
+        aria-label={t('Sample input JSON')}
         onChange={(event) => setInput(event.target.value)}
       />
       <button
@@ -130,12 +136,12 @@ export function TestTab({
         onClick={run}
         disabled={phase === 'running'}
       >
-        {phase === 'running' ? 'Testing' : 'Test this step'}
+        {t(phase === 'running' ? 'Testing' : 'Test this step')}
       </button>
 
       {message && (
         <p className="field-error" role="alert">
-          {message}
+          {'raw' in message ? message.raw : t(message.key)}
         </p>
       )}
 
@@ -143,23 +149,22 @@ export function TestTab({
         <div className="test-result">
           <div className="test-status">
             <span className={`run-dot status-${status}`} aria-hidden="true" />
-            Run {status}
+            {t('Run {status}', { status: statusText(status, t) })}
           </div>
           {nodeLog ? (
             <>
               <div className="test-result-label">
-                {httpError ? 'This step returned an error' : `This step ${logVerb(nodeLog)}`}
+                {httpError ? t('This step returned an error') : t('This step {status}', { status: t(logVerb(nodeLog)) })}
               </div>
               {httpError && (
                 <p className="field-error" role="alert">
                   {httpError}
                 </p>
               )}
-              {size && <div className="test-size">{formatSize(size)}</div>}
+              {size && <div className="test-size">{formatSize(size, t)}</div>}
               {size?.truncated && (
                 <p className="field-warn" role="status">
-                  Showing the first {size.rows} rows - the free step caps results at ~1,000 rows /
-                  256 KB so they fit through the workflow. Larger datasets run in Helix.
+                  {t('Showing the first {count} rows - the free step caps results at ~1,000 rows / 256 KB so they fit through the workflow. Larger datasets run in Helix.', { count: size.rows ?? 0 })}
                 </p>
               )}
               {nodeLog.output !== undefined && (
@@ -172,7 +177,7 @@ export function TestTab({
               )}
             </>
           ) : (
-            phase === 'done' && <p className="help">This step did not run in that pass.</p>
+            phase === 'done' && <p className="help">{t('This step did not run in that pass.')}</p>
           )}
         </div>
       )}
@@ -202,12 +207,12 @@ export function outputSize(
 }
 
 /** "247 rows · 34 KB", or just "34 KB" when the output is not a row set. */
-function formatSize(size: { rows?: number; kb: string }): string {
+function formatSize(size: { rows?: number; kb: string }, t: Translate): string {
   if (size.rows === undefined) return `${size.kb} KB`;
-  return `${size.rows} ${size.rows === 1 ? 'row' : 'rows'} · ${size.kb} KB`;
+  return t(size.rows === 1 ? '{count} row · {size} KB' : '{count} rows · {size} KB', { count: size.rows, size: size.kb });
 }
 
-function logVerb(log: RunLog): string {
+function logVerb(log: RunLog): 'failed' | 'returned' | 'ran' {
   if (log.outcome === 'failed' || (log.event ?? '').endsWith('failed')) return 'failed';
   if (log.outcome === 'completed' || (log.event ?? '').endsWith('completed')) return 'returned';
   return 'ran';

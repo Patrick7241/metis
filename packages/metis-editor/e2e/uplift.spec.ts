@@ -72,7 +72,7 @@ const noBlockingViolations = async (page: Page, include?: string) => {
 
 test('open cards are unchanged; the Data card carries the quiet uplift reveal', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-palette/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
 
@@ -108,7 +108,7 @@ test('a second uplift capability speaks for itself, not in the data one\'s words
   // local limit is REACH: the address works on this computer and nowhere the
   // internet can call. Both lines now come from the offers manifest.
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-webhook/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   await lib.getByLabel('Find a step').fill('webhook');
@@ -134,7 +134,7 @@ test('a second uplift capability speaks for itself, not in the data one\'s words
 
 test('locked cards are offers-overlaid links with the Cloud only pill', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-locked/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   const locked = lib.locator('a.locked-card');
@@ -158,7 +158,7 @@ for (const theme of THEMES) {
   test(`palette fidelity: uplift row focused, ${theme}`, async ({ page }) => {
     await login(page);
     await setTheme(page, theme);
-    await page.goto('http://127.0.0.1:4180/workflows/uplift-shot/edit');
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     await page.getByRole('button', { name: 'Add step' }).click();
     const lib = page.locator('.library');
     await lib.getByLabel('Find a step').fill('data');
@@ -174,7 +174,7 @@ test('palette fidelity at 390px: the reveal is always open on the narrow layout'
   const page = await context.newPage();
   await login(page);
   await setTheme(page, 'dark');
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-mobile/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   await lib.getByLabel('Find a step').fill('data');
@@ -191,7 +191,7 @@ test('palette fidelity at 390px: the reveal is always open on the narrow layout'
 
 test('the Policy seg is locked until the workflow allows cloud; Automatic demands a size', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-policy/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
   await page.locator('.metis-node').first().click();
   await page.getByRole('tab', { name: 'Policy' }).click();
@@ -232,7 +232,7 @@ for (const theme of THEMES) {
   test(`policy fidelity: Automatic filled, ${theme}`, async ({ page }) => {
     await login(page);
     await setTheme(page, theme);
-    await page.goto(`http://127.0.0.1:4180/workflows/uplift-policy-shot-${theme}/edit`);
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     await addStep(page, /^Data$/);
     await page.locator('.metis-node').first().click();
     await enableWorkflowCloud(page);
@@ -248,7 +248,7 @@ for (const theme of THEMES) {
 
 test('the cloud chip shows for a cloud-routed step and hides when zoomed out', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-chip/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
   await page.locator('.metis-node').first().click();
   await enableWorkflowCloud(page);
@@ -274,7 +274,7 @@ test('the cloud chip shows for a cloud-routed step and hides when zoomed out', a
 
 test('Escape keeps it on this computer: the run proceeds locally with the mirror receipt', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-consent-esc/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
   await enableWorkflowCloud(page);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -297,7 +297,7 @@ test('Escape keeps it on this computer: the run proceeds locally with the mirror
 
 test('"Send to the cloud" with "don\'t ask again" stamps the workflow consent', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-consent-yes/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
   await enableWorkflowCloud(page);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -330,7 +330,7 @@ test('"Send to the cloud" with "don\'t ask again" stamps the workflow consent', 
 
 test('a plain yes consents for this run only: the next Run asks again', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-consent-once/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
   await enableWorkflowCloud(page);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -355,7 +355,7 @@ for (const theme of THEMES) {
   test(`consent modal fidelity + axe, ${theme}`, async ({ page }) => {
     await login(page);
     await setTheme(page, theme);
-    await page.goto(`http://127.0.0.1:4180/workflows/uplift-consent-shot-${theme}/edit`);
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     await addStep(page, /^Data$/);
     await enableWorkflowCloud(page);
     await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -536,7 +536,7 @@ test('connect round-trip: Helix sign-in, back connected, entitled palette, disco
       mask: [page.locator('.acct-email')],
     });
   }
-  await page.goto('http://127.0.0.1:4180/workflows/uplift-entitled/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   await lib.getByLabel('Find a step').fill('data');
@@ -567,7 +567,7 @@ test('stub down: the static manifest still renders and the hero reads offline', 
     await expect(page.locator('.capcard', { hasText: 'Multi-tenancy' })).toHaveCount(1);
 
     // The palette still shows the uplift affordance and the locked links.
-    await page.goto('http://127.0.0.1:4180/workflows/uplift-offline/edit');
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     await page.getByRole('button', { name: 'Add step' }).click();
     const lib = page.locator('.library');
     await expect(lib.locator('a.locked-card')).toHaveCount(3);

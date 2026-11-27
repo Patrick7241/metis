@@ -33,12 +33,14 @@ import {
 } from '../../api.js';
 import { HEALTH_LABEL, useConnectionTest } from '../../connectors/health.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import { ConnectorConnectForm } from './ConnectorConnectForm.js';
 import { Modal } from './Modal.js';
 import { type ConnectorScope } from './connector-scope.js';
 import { loadConnectors } from './connectors-cache.js';
 
 export function ConnectorPicker({ node, scope = {} }: { node: WorkflowNode; scope?: ConnectorScope }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [connectors, setConnectors] = useState<ConnectorDef[]>([]);
   const [connections, setConnections] = useState<ConnectionRecord[]>([]);
@@ -122,14 +124,14 @@ export function ConnectorPicker({ node, scope = {} }: { node: WorkflowNode; scop
   return (
     <div className="connector-picker">
       <div className="field" data-field="connectorId">
-        <label htmlFor="conn-conn">Connection</label>
+        <label htmlFor="conn-conn">{t('Connection')}</label>
         <select
           id="conn-conn"
           value={chosenConnectionId}
           onChange={(event) => choose(event.target.value || undefined)}
         >
           <option value="">
-            {matching.length ? 'Choose a connection' : 'No connections yet'}
+            {t(matching.length ? 'Choose a connection' : 'No connections yet')}
           </option>
           {matching.map((c) => (
             <option key={c.connectionId} value={c.connectionId}>
@@ -145,7 +147,7 @@ export function ConnectorPicker({ node, scope = {} }: { node: WorkflowNode; scop
             onClick={() => setShowConnect(true)}
             disabled={!providerDef}
           >
-            + New connection
+            {t('+ New connection')}
           </button>
           {chosenConnectionId && (
             <button
@@ -154,7 +156,7 @@ export function ConnectorPicker({ node, scope = {} }: { node: WorkflowNode; scop
               onClick={testSelected}
               disabled={health === 'testing'}
             >
-              {health === 'testing' ? 'Testing…' : 'Test'}
+              {t(health === 'testing' ? 'Testing…' : 'Test')}
             </button>
           )}
           {health && health !== 'testing' && (
@@ -168,12 +170,12 @@ export function ConnectorPicker({ node, scope = {} }: { node: WorkflowNode; scop
         </div>
 
         {!providerDef && connectors.length > 0 && (
-          <div className="help">No connector type is configured for this step.</div>
+          <div className="help">{t('No connector type is configured for this step.')}</div>
         )}
       </div>
 
       {providerDef && showConnect && (
-        <Modal title={`New ${providerDef.name} connection`} onClose={() => setShowConnect(false)}>
+        <Modal title={t('New {name} connection', { name: providerDef.name })} onClose={() => setShowConnect(false)}>
           <ConnectorConnectForm
             connector={providerDef}
             oauth={isOAuth}

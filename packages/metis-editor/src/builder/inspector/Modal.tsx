@@ -23,6 +23,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../ui/Icon.js';
+import { useI18n } from '../../i18n.js';
 
 export function Modal({
   title,
@@ -36,6 +37,7 @@ export function Modal({
   /** A code editor at 520px is not worth opening. */
   wide?: boolean;
 }) {
+  const { t } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
 
   // Focus handling is split in two ON PURPOSE. `onClose` is usually an inline
@@ -89,7 +91,7 @@ export function Modal({
       >
         <div className="modal-head">
           <h2 className="modal-title">{title}</h2>
-          <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
+          <button type="button" className="modal-close" aria-label={t('Close')} onClick={onClose}>
             <Icon name="x" />
           </button>
         </div>

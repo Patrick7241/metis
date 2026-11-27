@@ -24,18 +24,17 @@
  */
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { api, type ExecutionDetail, type ExecutionInsight } from '../api.js';
+import { api, ApiError, type ExecutionDetail, type ExecutionInsight } from '../api.js';
+import { statusText, useI18n, type Translate } from '../i18n.js';
 import { Icon } from '../ui/Icon.js';
 import { DegradedText } from '../builder/CloudControls.js';
 import { RunTimeline } from './RunTimeline.js';
 
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : undefined);
-
-function durationOf(meta: ExecutionDetail['meta']): string | undefined {
+function durationOf(meta: ExecutionDetail['meta'], t: Translate): string | undefined {
   if (!meta.startTime || !meta.endTime) return undefined;
   const ms = new Date(meta.endTime).getTime() - new Date(meta.startTime).getTime();
   if (!Number.isFinite(ms) || ms < 0) return undefined;
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+  return ms < 1000 ? t('{count}ms', { count: ms }) : t('{count}s', { count: (ms / 1000).toFixed(1) });
 }
 
 /** The waiting explanation + prefilled signal form for a parked run. */
@@ -48,22 +47,23 @@ function WaitingPanel({
   insight: ExecutionInsight;
   onSignalled(): void;
 }) {
+  const { locale, t } = useI18n();
   const waitingOn = insight.whereabouts?.waitingOn;
   const [signalType, setSignalType] = useState(waitingOn?.signalType ?? '');
   const [params, setParams] = useState('{}');
-  const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'invalid' | 'failed'>('idle');
   if (insight.whereabouts?.runState !== 'waiting') return null;
 
-  let reason = 'waiting for an outside event';
-  if (waitingOn?.signalType) reason = `waiting for signal: ${waitingOn.signalType}`;
-  else if (waitingOn?.until) reason = `waiting until ${new Date(waitingOn.until).toLocaleString()}`;
+  let reason = t('waiting for an outside event');
+  if (waitingOn?.signalType) reason = t('waiting for signal: {name}', { name: waitingOn.signalType });
+  else if (waitingOn?.until) reason = t('waiting until {time}', { time: new Date(waitingOn.until).toLocaleString(locale) });
 
   const send = async () => {
     let parsed: unknown = {};
     try {
       parsed = params.trim() === '' ? {} : JSON.parse(params);
     } catch {
-      setState('error');
+      setState('invalid');
       return;
     }
     setState('sending');
@@ -72,32 +72,33 @@ function WaitingPanel({
       onSignalled();
       setState('idle');
     } catch {
-      setState('error');
+      setState('failed');
     }
   };
 
   return (
-    <section className="exec-waiting" aria-label="Waiting">
-      <span className="status status-waiting">waiting</span>
+    <section className="exec-waiting" aria-label={t('Waiting')}>
+      <span className="status status-waiting">{t('waiting')}</span>
       <span className="exec-waiting-reason">{reason}</span>
       {waitingOn?.signalType !== undefined || waitingOn?.until === undefined ? (
         <div className="signal-form">
           <input
-            aria-label="Signal name"
+            aria-label={t('Signal name')}
             value={signalType}
-            placeholder="signal name"
+            placeholder={t('signal name')}
             onChange={(event) => setSignalType(event.target.value)}
           />
           <input
-            aria-label="Signal payload (JSON)"
+            aria-label={t('Signal payload (JSON)')}
             className="mono"
             value={params}
             onChange={(event) => setParams(event.target.value)}
           />
           <button type="button" className="btn btn-sm btn-primary" disabled={state === 'sending' || signalType === ''} onClick={() => void send()}>
-            Send signal
+            {t('Send signal')}
           </button>
-          {state === 'error' && <span className="field-error">payload must be JSON</span>}
+          {state === 'invalid' && <span role="alert" className="field-error">{t('payload must be JSON')}</span>}
+          {state === 'failed' && <span role="alert" className="field-error">{t('Could not send the signal. Check the run status before trying again.')}</span>}
         </div>
       ) : null}
     </section>
@@ -106,45 +107,65 @@ function WaitingPanel({
 
 export function ExecutionPage() {
   const { executionId } = useParams();
+  return <ExecutionDetailPage key={executionId} executionId={executionId} />;
+}
+
+function ExecutionDetailPage({ executionId }: { executionId?: string }) {
+  const { locale, t } = useI18n();
   const [detail, setDetail] = useState<ExecutionDetail>();
   const [insight, setInsight] = useState<ExecutionInsight>();
-  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState<'missing' | 'failed'>();
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Where the user came from (Operate or a workflow's runs page); the back
-  // button returns there instead of a hardcoded destination.
+  // Return to the list or builder that opened the detail, including its filters.
   const location = useLocation();
-  const backTo = (location.state as { from?: string } | null)?.from ?? '/operate';
-  const backLabel = backTo.startsWith('/workflows') ? 'Back to runs' : 'Back to Operate';
+  const origin = location.state as { from?: string; fromState?: unknown } | null;
+  const backTo = origin?.from ?? '/operate';
+  const backPath = backTo.split('?')[0];
+  let backLabel = t('Back to Operate');
+  if (backTo === '/') backLabel = t('Back to Overview');
+  else if (backTo === '/reviews') backLabel = t('Back to Reviews');
+  else if (backPath === '/workflows') backLabel = t('Back to workflows');
+  else if (backPath?.startsWith('/workflows/')) backLabel = t(backPath.endsWith('/edit') ? 'Back to builder' : 'Back to runs');
+  const back = <Link className="btn" to={backTo} state={origin?.fromState}>{backLabel}</Link>;
 
-  const load = () => {
-    if (!executionId) return;
-    api
-      .execution(executionId)
-      .then(setDetail)
-      .catch(() => setMissing(true));
-    api
-      .executionInsight(executionId)
-      .then(setInsight)
-      .catch(() => undefined);
+  const refresh = () => {
+    setError(undefined);
+    setRefreshKey((key) => key + 1);
   };
-  useEffect(load, [executionId]);
+  useEffect(() => {
+    if (!executionId) return undefined;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const fresh = await api.execution(executionId);
+        if (!active) return;
+        setDetail(fresh);
+        const live = fresh.meta.status === 'running' || fresh.meta.status === 'waiting';
+        api.executionInsight(executionId).then((result) => {
+          if (active) setInsight(result);
+        }).catch(() => undefined);
+        if (live) timer = setTimeout(() => void load(), 3000);
+      } catch (cause) {
+        if (active) setError(cause instanceof ApiError && cause.status === 404 ? 'missing' : 'failed');
+      }
+    };
+    void load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [executionId, refreshKey]);
 
-  if (missing) {
-    return (
-      <main className="shell-main" aria-label="Execution detail">
-        <div className="empty-card">
-          <p>No stored detail for this run.</p>
-          <Link className="btn" to={backTo}>
-            {backLabel}
-          </Link>
-        </div>
-      </main>
-    );
-  }
-  if (!detail) return <main className="shell-main" aria-label="Execution detail" />;
+  const retry = <button type="button" className="btn btn-sm" onClick={refresh}>{t('Retry')}</button>;
+  if (!detail) return <main className="shell-main" aria-label={t('Execution detail')}>
+    <div className="empty-card">
+      {error ? <p role="alert">{t(error === 'missing' ? 'No stored detail for this run.' : 'Could not load this run.')}</p>
+        : <p role="status">{t('Loading…')}</p>}
+      <div className="exec-actions">{back}{error && retry}</div>
+    </div>
+  </main>;
 
   const { meta, logs } = detail;
-  const duration = durationOf(meta);
+  const duration = durationOf(meta, t);
   const pending = (insight?.pendingActivities ?? []).filter((activity) => (activity.attempt ?? 0) > 1);
   const children = insight?.children ?? [];
 
@@ -159,10 +180,10 @@ export function ExecutionPage() {
   };
 
   return (
-    <main className="shell-main exec-page" aria-label="Execution detail">
+    <main className="shell-main exec-page" aria-label={t('Execution detail')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">{insight?.workflowName ?? 'Run detail'}</h1>
+          <h1 className="page-title">{insight?.workflowName ?? t('Run detail')}</h1>
           <p className="exec-id mono">{meta.executionId}</p>
         </div>
         <div className="exec-actions">
@@ -170,24 +191,23 @@ export function ExecutionPage() {
             className="btn"
             to={`/workflows/${encodeURIComponent(String(meta.workflowId))}/edit?run=${encodeURIComponent(meta.executionId)}`}
           >
-            View on canvas
+            {t('View on canvas')}
           </Link>
           <button type="button" className="btn" onClick={download}>
-            Download JSON
+            {t('Download JSON')}
           </button>
-          <Link className="btn" to={backTo}>
-            {backLabel}
-          </Link>
+          {back}
         </div>
       </div>
+      {error && <div className="console-notice run-error" role="alert">{t('Could not refresh this run. Showing the last loaded data.')}{retry}</div>}
       <div className="exec-meta">
-        <span className={`status status-${meta.status}`}>{meta.status}</span>
-        {when(meta.startTime) && <span>Started {when(meta.startTime)}</span>}
-        {when(meta.endTime) && <span>Ended {when(meta.endTime)}</span>}
-        {duration && <span>Took {duration}</span>}
+        <span className={`status status-${meta.status}`}>{statusText(meta.status, t)}</span>
+        {meta.startTime && <span>{t('Started {time}', { time: new Date(meta.startTime).toLocaleString(locale) })}</span>}
+        {meta.endTime && <span>{t('Ended {time}', { time: new Date(meta.endTime).toLocaleString(locale) })}</span>}
+        {duration && <span>{t('Took {duration}', { duration })}</span>}
         <span className="mono">{meta.workflowId}</span>
         {meta.definitionVersion !== undefined && (
-          <span className="ver-chip" title="The definition version this run executed">
+          <span className="ver-chip" title={t('The definition version this run executed')}>
             v{meta.definitionVersion}·c{meta.definitionChangeset ?? 0}
           </span>
         )}
@@ -201,34 +221,34 @@ export function ExecutionPage() {
             className="btn btn-sm"
             to={`/workflows/${encodeURIComponent(String(meta.workflowId))}/edit?run=${encodeURIComponent(meta.executionId)}`}
           >
-            See which step
+            {t('See which step')}
           </Link>
         </div>
       )}
 
-      {insight && executionId && (
-        <WaitingPanel executionId={executionId} insight={insight} onSignalled={load} />
+      {!error && insight && executionId && (meta.status === 'running' || meta.status === 'waiting') && (
+        <WaitingPanel key={`${executionId}:${insight.whereabouts?.waitingOn?.signalType ?? ''}`} executionId={executionId} insight={insight} onSignalled={refresh} />
       )}
 
       {pending.length > 0 && (
-        <section className="exec-pending" aria-label="Pending retries">
-          <h2 className="op-section-title">Retrying steps</h2>
+        <section className="exec-pending" aria-label={t('Pending retries')}>
+          <h2 className="op-section-title">{t('Retrying steps')}</h2>
           {pending.map((activity, index) => (
             <p key={index} className="exec-pending-row">
-              <span className="mono">{activity.type ?? 'step'}</span> - attempt {activity.attempt}
-              {activity.maximumAttempts ? ` of ${activity.maximumAttempts}` : ''}
-              {activity.lastFailure && <span className="field-error"> last failure: {activity.lastFailure}</span>}
+              <span className="mono">{activity.type ?? t('Step')}</span>{' - '}
+              {t(activity.maximumAttempts ? 'attempt {count} of {max}' : 'attempt {count}', { count: activity.attempt ?? 0, max: activity.maximumAttempts ?? 0 })}
+              {activity.lastFailure && <span className="field-error"> {t('last failure: {error}', { error: activity.lastFailure })}</span>}
             </p>
           ))}
         </section>
       )}
 
       {(insight?.parentExecutionId || children.length > 0) && (
-        <section className="exec-family" aria-label="Related runs">
-          <h2 className="op-section-title">Related runs</h2>
+        <section className="exec-family" aria-label={t('Related runs')}>
+          <h2 className="op-section-title">{t('Related runs')}</h2>
           {insight?.parentExecutionId && (
             <p className="exec-family-row">
-              Parent:{' '}
+              {t('Parent:')}{' '}
               <Link className="mono" to={`/executions/${encodeURIComponent(insight.parentExecutionId)}`}>
                 {insight.parentExecutionId}
               </Link>
@@ -236,7 +256,7 @@ export function ExecutionPage() {
           )}
           {children.map((child) => (
             <p key={child.executionId} className="exec-family-row">
-              <span className={`status status-${child.status}`}>{child.status}</span>{' '}
+              <span className={`status status-${child.status}`}>{child.status && statusText(child.status, t)}</span>{' '}
               <Link className="mono" to={`/executions/${encodeURIComponent(child.executionId)}`}>
                 {child.executionId}
               </Link>
@@ -245,7 +265,7 @@ export function ExecutionPage() {
         </section>
       )}
 
-      <section className="timeline" aria-label="Run steps">
+      <section className="timeline" aria-label={t('Run steps')}>
         <RunTimeline logs={logs} />
       </section>
     </main>

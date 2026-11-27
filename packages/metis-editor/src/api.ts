@@ -84,6 +84,9 @@ export interface TemporalExecution {
   closeTime?: string;
   historyLength?: number;
   taskQueue?: string;
+  source?: 'metis' | 'native';
+  temporalStatus?: string;
+  metisActionsAvailable?: boolean;
   /** The METIS workflow this run belongs to (name + id), when known. */
   workflowName?: string;
   metisWorkflowId?: string;
@@ -94,6 +97,8 @@ export interface TemporalExecution {
   runState?: 'waiting' | 'running';
   waitingOn?: WaitingOn;
   atNode?: string;
+  nativeTraceAvailable?: boolean;
+  nativeActionsAvailable?: boolean;
 }
 
 /** What a parked run waits for. `details` is whatever the step that parked
@@ -415,9 +420,12 @@ export const api = {
       'GET',
       `/api/connectors/${encodeURIComponent(connectorId)}/oauth/start`,
     ),
-  listWorkflows: () => request<{ items: WorkflowItem[] }>('GET', '/api/workflows?limit=50'),
-  getWorkflow: (workflowId: string) =>
-    request<WorkflowItem>('GET', `/api/workflows/${encodeURIComponent(workflowId)}`),
+  listWorkflows: (cursor?: string) => {
+    const params = new URLSearchParams({ limit: '50' });
+    if (cursor) params.set('cursor', cursor);
+    return request<{ items: WorkflowItem[]; cursor?: string }>('GET', `/api/workflows?${params}`);
+  },
+  getWorkflow: (workflowId: string) => request<WorkflowItem>('GET', `/api/workflows/${encodeURIComponent(workflowId)}`),
   createWorkflow: (name: string, nodes: WorkflowNode[], edges: WorkflowEdge[], cloudRouting?: CloudRouting) =>
     request<{ id: string }>('POST', '/api/workflows', { name, nodes, edges, cloudRouting }),
   updateWorkflow: (workflowId: string, nodes: WorkflowNode[], edges: WorkflowEdge[], name?: string, cloudRouting?: CloudRouting) =>
@@ -438,16 +446,6 @@ export const api = {
       '/api/executions',
       body,
     ),
-  temporalExecutions: (status?: string) => {
-    const suffix = status ? '?status=' + encodeURIComponent(status) : '';
-    return request<{ items: TemporalExecution[] }>('GET', `/api/executions/temporal${suffix}`);
-  },
-  // Mission control: status counts + worker/queue health.
-  operateSummary: () =>
-    request<{
-      counts?: Record<string, number>;
-      queue?: { taskQueue: string; pollers: { identity: string; lastAccessTime?: string }[] };
-    }>('GET', '/api/operate/summary'),
   operateSchedules: () =>
     request<{
       items: {
@@ -490,17 +488,18 @@ export const api = {
       }[];
       /** Absent unless the operator set one: retention is opt-in. */
       retentionDays?: number;
+      limited?: boolean;
     }>('GET', '/api/executions/archive'),
   executionInsight: (executionId: string) =>
     request<ExecutionInsight>('GET', `/api/executions/${encodeURIComponent(executionId)}/insight`),
   signalExecution: (executionId: string, signalType: string, signalParams?: unknown) =>
     request('POST', `/api/executions/${encodeURIComponent(executionId)}/signal`, { signalType, signalParams }),
-  cancelExecution: (executionId: string, reason?: string) =>
-    request('POST', `/api/executions/${encodeURIComponent(executionId)}/cancel`, { reason }),
-  terminateExecution: (executionId: string, reason?: string) =>
-    request('POST', `/api/executions/${encodeURIComponent(executionId)}/terminate`, { reason }),
-  resetExecution: (executionId: string, reason?: string) =>
-    request<{ runId: string }>('POST', `/api/executions/${encodeURIComponent(executionId)}/reset`, { reason }),
+  cancelExecution: (executionId: string, options: { reason?: string; runId?: string } = {}) =>
+    request('POST', `/api/executions/${encodeURIComponent(executionId)}/cancel`, options),
+  terminateExecution: (executionId: string, options: { reason?: string; runId?: string } = {}) =>
+    request('POST', `/api/executions/${encodeURIComponent(executionId)}/terminate`, options),
+  resetExecution: (executionId: string, options: { reason?: string; runId?: string } = {}) =>
+    request<{ runId: string }>('POST', `/api/executions/${encodeURIComponent(executionId)}/reset`, options),
   allExecutions: () =>
     request<{ items: ExecutionSummary[] }>('GET', '/api/executions?limit=100'),
   workflowExecutions: (workflowId: string) =>

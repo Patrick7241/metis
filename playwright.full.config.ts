@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { defineConfig } from '@playwright/test';
+import { englishStorageState } from './packages/metis-editor/e2e/test-locale.js';
 
 /**
  * The browser-driven top-to-bottom run. Boots a real runtime
@@ -27,7 +28,7 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   timeout: 120_000,
-  use: { viewport: { width: 1440, height: 900 } },
+  use: { viewport: { width: 1440, height: 900 }, storageState: englishStorageState },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: [
     {

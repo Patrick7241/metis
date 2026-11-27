@@ -20,8 +20,7 @@
  * UI report completion while the SQLite record exists behind the API.
  */
 import { test, expect } from '@playwright/test';
-import { addStep } from '../e2e/helpers.js';
-import { setEditorValue } from '../e2e/helpers.js';
+import { addStep, setEditorValue } from '../e2e/helpers.js';
 
 test('build a two-node workflow, run it, and see it complete', async ({ page }) => {
   await page.goto('http://127.0.0.1:4180/login');
@@ -30,8 +29,7 @@ test('build a two-node workflow, run it, and see it complete', async ({ page }) 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/$/);
 
-  const workflowId = `browser-run-${Date.now()}`;
-  await page.goto(`http://127.0.0.1:4180/workflows/${workflowId}/edit`);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   // Two nodes: a webhook trigger (a valid published start) and a code step.
   await addStep(page, /^Webhook Start$/);
@@ -40,10 +38,10 @@ test('build a two-node workflow, run it, and see it complete', async ({ page }) 
 
   // Configure the code step with a self-contained body.
   await page.locator('.metis-node').nth(1).click();
-  const inspector = page.locator('.inspector');
-  await setEditorValue(page, 'code', "return { message: 'ran in the browser' };");
-  // Config edits merge live into the flow store; the footer Save persists.
-  await inspector.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Open the editor' }).click();
+  await setEditorValue(page, '.modal', "return { message: 'ran in the browser' };");
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Close settings' }).click();
 
   // Connect the trigger to the code step.
   const sourceHandle = page.locator('.metis-node').first().locator('.react-flow__handle-right');
@@ -64,8 +62,7 @@ test('build a two-node workflow, run it, and see it complete', async ({ page }) 
     await expect(page.locator('.react-flow__edge')).toHaveCount(1);
   }).toPass({ timeout: 15_000 });
 
-  // Run: saves (create swaps the URL to the server-generated wf_ id),
-  // publishes, starts, and replays the run in place on the canvas.
+  // Run saves the draft, starts it without publishing, and paints the canvas.
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('.toast-info', { hasText: 'Run started' })).toBeVisible({
     timeout: 30_000,
@@ -77,6 +74,7 @@ test('build a two-node workflow, run it, and see it complete', async ({ page }) 
   // React Flow culls off-viewport nodes to visibility:hidden.
   await page.getByRole('button', { name: 'Fit to view' }).click();
   await expect(page.locator('.metis-node.is-completed').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.b-run-watch')).toContainText('Manual run: completed');
 
   // The run reached the store: the Runs page shows it completed...
   await page.goto(`${page.url().replace(/\/edit$/, '')}/runs`);

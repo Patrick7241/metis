@@ -201,11 +201,18 @@ working default. The ones worth knowing:
 | `METIS_ADMIN_SECRET` | The admin password. Required. |
 | `METIS_TEMPORAL_ADDRESS` | Attach to a Temporal you already run. |
 | `METIS_HOST` | Where to listen. Loopback unless you say `0.0.0.0`. |
+| `METIS_LOCAL_AUTO_LOGIN` | `true` opts in to passwordless `admin` sign-in in the browser for direct `127.0.0.1` access. Off by default. |
 | `METIS_DATASTORE` + `PG_URL` | Postgres instead of SQLite. |
 | `METIS_PYTHON` | Enable Python code steps. See the code step's docs first. |
 | `METIS_LOG_LEVEL` | `fatal` to `trace`; default `warn`. |
 
 `.env` is git-ignored, and `.env.example` in this repository lists the lot.
+
+Local auto sign-in requires `METIS_HOST=127.0.0.1` and a private
+`METIS_ADMIN_SECRET`. Open the numeric loopback URL; the browser receives a
+regular session token, not the password. This is for a private local instance:
+any local client can sign in as admin. Do not use it with proxies, tunnels or
+port forwards. Remove `METIS_LOCAL_AUTO_LOGIN` and restart Metis to turn it off.
 
 > One wrinkle if you contribute: `npm run gates` scans `.env` for leaked
 > credentials along with everything else. That is deliberate, but it means a
@@ -240,6 +247,35 @@ reason your workflows are reliable.
 
 That is a durable workflow. Add an HTTP step, a Postgres query or a branch, and
 the same Run button carries it through.
+
+### Manage native Temporal runs
+
+Metis does not replace Temporal Web UI. See the [Temporal coverage matrix](docs/temporal-coverage.md)
+for supported operations and when to use Temporal's own tools.
+
+**Overview** shows run counts and recent runs from the connected Temporal
+namespace, including executions started outside Metis. It does not require
+any workflows to have been created in the Metis editor.
+
+Admins can open a native run from **Overview** or **Operate**. Click a node on
+the read-only canvas, or use the step selector, to inspect its recorded state,
+event IDs and timestamps. The canvas refreshes while the run is open. It does
+not import or edit the workflow, show paths that weren't taken, or expose
+generic input/output payloads. The local `ModelLifecycle` demo reads its approval
+wait from the workflow's status query and does not assign it a history timestamp.
+
+From **Operate**, admins can request cancellation or terminate an open native
+run after confirmation. Both controls target one Workflow ID and Run ID and
+record the request in the Metis audit trail. Cancellation lets the workflow
+handle the request; termination stops it without cleanup. The canvas itself
+has no controls to change the run or approve a workflow's business decision.
+Native reset, native schedule administration and cluster or namespace
+administration are not part of these controls.
+
+The [Chinese greeting example](examples/native-greeting/README.md) demonstrates
+one explicit business action on a native run: type an approval reply in Metis,
+then inspect the final conversation returned by the workflow. The reply form is
+specific to that workflow and is not an arbitrary signal or payload viewer.
 
 ## Connectors
 
@@ -359,6 +395,11 @@ by when it finished rather than when it started. See
 [docs/architecture.md](docs/architecture.md#retention).
 
 ## Sessions and sign-in
+
+The console defaults to Simplified Chinese. Use **English** or **简体中文** in
+the sidebar, sign-in page or builder toolbar to switch without reloading. The
+choice is saved in this browser. Workflow names, run IDs, logs, payloads and
+approval replies remain unchanged.
 
 Signing in returns an opaque bearer token held in the server's memory. How long
 one lasts, and how hard it is to guess a password, are yours to set - Metis is

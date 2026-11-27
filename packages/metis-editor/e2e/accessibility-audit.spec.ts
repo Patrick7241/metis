@@ -28,7 +28,9 @@ import { AxeBuilder } from '@axe-core/playwright';
 const ROUTES = [
   '/login',
   '/',
-  '/workflows/audit-flow/edit',
+  '/workflows',
+  '/reviews',
+  '/workflows/new',
   '/workflows/wf-runs-demo/runs',
   '/operate',
   '/connectors',
@@ -63,7 +65,7 @@ for (const theme of THEMES) {
   test(`the open inspector passes axe including contrast in ${theme}`, async ({ page }) => {
     await login(page);
     await page.addInitScript((wanted) => localStorage.setItem('metis-theme', wanted), theme);
-    await page.goto('http://127.0.0.1:4180/workflows/inspector-audit/edit');
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     // Open an HTTP API node with every advanced widget revealed, so axe
     // scans the pills, headers editor, disclosures, tabs and footer.
     await addStep(page, /HTTP API/);
@@ -90,7 +92,7 @@ for (const theme of THEMES) {
   test(`the code workbench passes axe including contrast in ${theme}`, async ({ page }) => {
     await login(page);
     await page.addInitScript((wanted) => localStorage.setItem('metis-theme', wanted), theme);
-    await page.goto('http://127.0.0.1:4180/workflows/workbench-audit/edit');
+    await page.goto('http://127.0.0.1:4180/workflows/new');
     // Its own surface, and its own scan: a portalled dialog with a focus trap,
     // an editor that draws its own gutter and squiggles, and a verdict line
     // that is the only place a syntax error is spelled out. None of that is
@@ -118,10 +120,11 @@ for (const theme of THEMES) {
 
 test('the builder is operable by keyboard alone: add, configure, save', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/keyboard-flow/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   // Open the library, then tab to the first step and activate it by keyboard.
   await page.getByRole('button', { name: 'Add step' }).click();
+  await expect(page.locator('.library').getByLabel('Find a step')).toBeFocused();
   const firstStep = page.locator('.library .lib-item').first();
   await firstStep.focus();
   await expect(firstStep).toBeFocused();
@@ -140,7 +143,7 @@ test('the builder is operable by keyboard alone: add, configure, save', async ({
   // Edits merge live (no Apply). Save from the inspector footer by keyboard.
   await page.locator('.inspector .ins-foot .btn-primary').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.builder-bar .saved-hint')).toBeVisible();
+  await expect(page.locator('.builder .saved-hint')).toBeVisible();
 });
 
 test('every top-bar control shows a visible focus ring', async ({ page }) => {
@@ -160,7 +163,7 @@ test('reduced motion zeroes builder canvas and node transitions', async ({ brows
   await page.getByLabel('Password').fill('pw');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.goto('http://127.0.0.1:4180/workflows/motion-flow/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Webhook Start/);
   const duration = await page
     .locator('.metis-node')

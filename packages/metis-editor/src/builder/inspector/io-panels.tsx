@@ -23,9 +23,11 @@
  */
 import { useState } from 'react';
 import type { CatalogueEntry, JsonSchema, WorkflowNode } from '../../api.js';
+import { useI18n } from '../../i18n.js';
 
 /** A reference token that copies itself to the clipboard when clicked. */
 function RefChip({ token, label, type }: { token: string; label: string; type?: string }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(token)?.then(
@@ -40,14 +42,14 @@ function RefChip({ token, label, type }: { token: string; label: string; type?: 
     <button
       type="button"
       className="ref-chip"
-      title={`Copy ${token}`}
-      aria-label={`Copy reference ${token}`}
+      title={t('Copy {reference}', { reference: token })}
+      aria-label={t('Copy reference {reference}', { reference: token })}
       onClick={copy}
     >
       <span className="ref-name">{label}</span>
       {type && <span className="ref-type">{type}</span>}
       <span className="ref-copy" aria-hidden="true">
-        {copied ? 'Copied' : 'Copy'}
+        {t(copied ? 'Copied' : 'Copy')}
       </span>
     </button>
   );
@@ -80,9 +82,10 @@ export function OutputsPanel({
   node: WorkflowNode;
   entry: CatalogueEntry | undefined;
 }) {
+  const { t } = useI18n();
   const fields = fieldsOf(entry?.outputSchema, node.data?.outputs);
   if (fields.length === 0) {
-    return <p className="io-empty">This step passes its result straight through.</p>;
+    return <p className="io-empty">{t('This step passes its result straight through.')}</p>;
   }
   return (
     <div className="chips">

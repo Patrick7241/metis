@@ -27,7 +27,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 // Authed routes sit behind the RequireAuth guard, so sign in first.
 const ROUTES: { path: string; anchor: string }[] = [
   { path: '/', anchor: 'h1.page-title' },
-  { path: '/workflows/sample/edit', anchor: '.builder-bar' },
+  { path: '/workflows/new', anchor: '.b-empty' },
   { path: '/workflows/sample/runs', anchor: '.runs h1' },
 ];
 const THEMES = ['light', 'dark'] as const;
@@ -71,17 +71,14 @@ test('reduced motion zeroes shell transitions', async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   const page = await context.newPage();
   await login(page);
-  const duration = await page.evaluate(() => {
-    const probe = document.querySelector('.nav-item');
-    return probe ? getComputedStyle(probe).transitionDuration : '';
-  });
+  const duration = await page.locator('.side-nav .nav-item').first().evaluate((tab) => getComputedStyle(tab).transitionDuration);
   expect(duration.split(',').every((value) => Number.parseFloat(value) < 0.02)).toBe(true);
   await context.close();
 });
 
 test('the builder shell is reachable from the workflows home', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/');
+  await page.locator('.side-nav').getByRole('link', { name: 'Workflows' }).click();
   await page.getByRole('link', { name: 'New workflow' }).click();
   await expect(page).toHaveURL(/workflows\/new/);
   // The builder offers "Add step", which opens the floating node library.

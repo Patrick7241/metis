@@ -28,7 +28,7 @@ test('operate is the one runs surface: hero, pills, durations, counts, actions',
 
   // The merged identity: hero band + the former History's definition copy.
   await expect(page.locator('.page-hero .page-title')).toHaveText('Operate');
-  await expect(page.locator('.page-hero-sub')).toContainText('Every run of every workflow');
+  await expect(page.locator('.page-hero-sub')).toContainText('Inspect native and Metis runs');
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
 
   // Headline counts + worker health from /api/operate/summary.
@@ -76,13 +76,17 @@ test('operate is the one runs surface: hero, pills, durations, counts, actions',
     response.url().includes('/terminate') && response.status() === 202,
   );
   await runningRow.getByRole('button', { name: 'Terminate' }).click();
-  await terminated;
+  const stopConfirm = page.getByRole('dialog', { name: /^Terminate / });
+  await expect(stopConfirm.getByRole('button', { name: 'Keep run' })).toBeFocused();
+  await stopConfirm.getByRole('button', { name: 'Terminate' }).click();
+  expect((await terminated).request().postDataJSON()).toEqual({ runId: 'run-seeded-0' });
 
   const reset = page.waitForResponse((response) =>
     response.url().includes('/reset') && response.status() === 202,
   );
   await board.locator('tbody tr').first().getByRole('button', { name: 'Reset' }).click();
-  await reset;
+  await page.getByRole('dialog', { name: /^Reset / }).getByRole('button', { name: 'Reset' }).click();
+  expect((await reset).request().postDataJSON()).toEqual({ runId: 'run-seeded-0' });
 });
 
 test('operate: schedules panel lists Temporal Schedules and pause round-trips', async ({ page }) => {
@@ -101,6 +105,68 @@ test('operate: schedules panel lists Temporal Schedules and pause round-trips', 
   );
   await row.getByRole('button', { name: 'Pause' }).click();
   await paused;
+});
+
+test('run explorer combines exact search and status, pages, and returns to the selected page', async ({ page }) => {
+  const first = { workflowId: 'run #1 / 审批', runId: 'run-first', type: 'External', status: 'running' };
+  const older = { ...first, runId: 'run-older', nativeTraceAvailable: true };
+  const calls: URLSearchParams[] = [];
+  await page.route((url) => url.pathname === '/api/executions/temporal', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    calls.push(params);
+    const items = params.get('cursor') ? [older] : [first];
+    await route.fulfill({ json: { items, cursor: params.get('cursor') ? undefined : 'second-page' } });
+  });
+  await page.route('**/run-older/trace', (route) => route.fulfill({ json: {
+    ...older, status: 'RUNNING', workflowType: older.type, namespace: 'test', steps: [], truncated: false,
+    info: { taskQueue: 'native-review', historyLength: 12, pendingActivityCount: 1,
+      pendingActivities: [{ id: 'stage-2', type: 'Scan', state: 'started', attempt: 2, maximumAttempts: 5 }] },
+  } }));
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/operate?status=Running');
+  const explorer = page.getByRole('region', { name: 'Runs board' });
+  await expect(explorer.getByRole('tab', { name: 'Running' })).toHaveAttribute('aria-selected', 'true');
+  await explorer.getByRole('searchbox', { name: 'Exact match' }).fill(first.workflowId);
+  await explorer.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.get('value')).toBe(first.workflowId);
+  expect(calls.at(-1)?.get('status')).toBe('Running');
+  expect(calls.at(-1)?.get('field')).toBe('workflowId');
+  await explorer.getByRole('button', { name: 'Next' }).click();
+  await expect(explorer.getByText('Page 2')).toBeVisible();
+  await explorer.getByRole('link', { name: first.workflowId }).click();
+  await expect(page.getByRole('link', { name: 'View exact run in Temporal Web UI' })).toHaveAttribute('href',
+    'http://127.0.0.1:8233/namespaces/test/workflows/run%20%231%20%2F%20%E5%AE%A1%E6%89%B9/run-older/history');
+  const facts = page.getByRole('region', { name: 'Run details' });
+  await expect(facts).toContainText('native-review');
+  await facts.getByText('Pending activities').click();
+  await expect(facts.getByText('attempt 2 of 5')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Operate' }).click();
+  await expect(explorer.getByText('Page 2')).toBeVisible();
+  await explorer.getByRole('button', { name: 'Previous' }).click();
+  await expect(explorer.getByText('Page 1')).toBeVisible();
+  await expect(explorer.getByRole('searchbox')).toHaveValue(first.workflowId);
+  await explorer.getByRole('button', { name: 'Clear search' }).click();
+  await expect.poll(() => calls.at(-1)?.get('value')).toBeNull();
+});
+
+test('run explorer does not let a late response replace the new filter', async ({ page }) => {
+  let release: () => void;
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === '/api/executions/temporal', async (route) => {
+    const status = new URL(route.request().url()).searchParams.get('status');
+    if (status === 'Running') await delay;
+    await route.fulfill({ json: { items: status ? [{ workflowId: `${status}-result`, runId: 'run', type: 'Example', status: status.toLowerCase() }] : [] } });
+  });
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/operate');
+  await page.getByRole('tab', { name: 'Running' }).click();
+  const runningRequest = page.waitForResponse((response) => response.url().includes('status=Running'));
+  await page.getByRole('tab', { name: 'Failed' }).click();
+  await expect(page.getByText('Failed-result')).toBeVisible();
+  release!();
+  await runningRequest;
+  await expect(page.getByText('Failed-result')).toBeVisible();
+  await expect(page.getByText('Running-result')).toHaveCount(0);
 });
 
 test('run detail: family, retries, waiting signal form round-trips', async ({ page }) => {
@@ -152,12 +218,13 @@ test('the archive lists runs Temporal forgot, still fully inspectable', async ({
   await page.goto('http://127.0.0.1:4180/operate');
 
   const archive = page.locator('section[aria-label="Archive"]');
-  await expect(archive).toContainText("beyond Temporal's memory");
+  await expect(archive).toContainText('Metis archive');
   // Deliberately NOT "for 90 days": nothing prunes, so the copy must not
   // promise a window. retentionDays is stamped as a TTL for a store that
   // expires rows itself, and neither SQLite nor Postgres does.
-  await expect(archive).toContainText('Metis still has them');
+  await expect(archive).toContainText('This is not Temporal Archive');
   await expect(archive).not.toContainText('90 days');
+  await archive.getByRole('button', { name: 'Check archive' }).click();
   const row = archive.locator('tbody tr', { hasText: 'exec_seeded_ancient' });
   await expect(row.locator('.status')).toHaveText('completed');
   // The board itself does NOT list it (Temporal's view), only the archive.
@@ -189,6 +256,116 @@ test('/history redirects to operate; the run detail returns to Operate', async (
   await expect(back).toBeVisible();
   await back.click();
   await expect(page).toHaveURL(/\/operate$/);
+});
+
+test('an exact native run opens a read-only canvas and refreshes as it changes', async ({ page }) => {
+  const workflowId = 'native-model-approval';
+  const runId = '8c4502ce-9dd9-4c67-8812-f0cc4f036add';
+  let completed = false;
+  await page.route('**/api/executions/temporal', (route) => route.fulfill({ json: { items: [{
+    workflowId, runId, type: 'ModelLifecycle', status: 'running', nativeTraceAvailable: true,
+  }] } }));
+  await page.route(`**/api/executions/temporal/${workflowId}/${runId}/trace`, (route) => route.fulfill({ json: {
+    workflowId, runId, workflowType: 'ModelLifecycle', status: completed ? 'COMPLETED' : 'RUNNING',
+    steps: [
+      { id: '1', label: 'Started', state: 'completed' },
+      { id: '5', label: 'check_model', state: 'completed', kind: 'activity', attempt: 1, events: [
+        { id: '5', phase: 'scheduled', at: '2026-07-01T00:00:00.000Z' },
+        { id: '6', phase: 'started', at: '2026-07-01T00:00:03.000Z' },
+        { id: '7', phase: 'completed', at: '2026-07-01T00:00:05.000Z' },
+      ] },
+      completed
+        ? { id: '8', label: 'Workflow completed', state: 'completed' }
+        : { id: 'business-approval', label: 'Waiting for approval', state: 'waiting', kind: 'business' },
+    ],
+    truncated: false,
+  } }));
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/operate');
+  await page.getByRole('link', { name: workflowId }).click();
+  await expect(page).toHaveURL(new RegExp(`/operate/temporal/${workflowId}/${runId}$`));
+  const canvas = page.getByRole('region', { name: 'Read-only run canvas' });
+  await expect(canvas.getByRole('button', { name: /Waiting for approval/ })).toBeVisible();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  const flow = canvas.locator('.react-flow');
+  await expect(flow).toHaveClass(/\blight\b/);
+  await page.getByRole('button', { name: 'Switch theme' }).click();
+  await expect(flow).toHaveClass(/\bdark\b/);
+  const zoom = canvas.getByRole('button', { name: 'Zoom In' });
+  const contrast = await zoom.evaluate((button) => {
+    const luminance = (color: string) => {
+      const channels = (color.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map((value) => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const background = luminance(getComputedStyle(button).backgroundColor);
+    const foreground = luminance(getComputedStyle(button.querySelector('svg')!).fill);
+    return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  await page.getByRole('button', { name: 'Switch theme' }).click();
+  await expect(flow).toHaveClass(/\blight\b/);
+  const details = canvas.getByRole('region', { name: 'Step details' });
+  await expect(details).toContainText('no Temporal history timestamp');
+  const modelCheck = canvas.getByRole('button', { name: /check_model/ });
+  await modelCheck.focus();
+  await modelCheck.press('Enter');
+  await expect(modelCheck).toHaveAttribute('aria-pressed', 'true');
+  await expect(details.getByRole('heading', { name: 'check_model' })).toBeVisible();
+  await expect(details.locator('time')).toHaveCount(3);
+  await expect(details.locator('time').last()).toHaveAttribute('datetime', '2026-07-01T00:00:05.000Z');
+  await expect(page.getByRole('button', { name: 'Send signal' })).toHaveCount(0);
+  completed = true;
+  await expect(canvas.getByRole('button', { name: /Workflow completed/ })).toBeVisible({ timeout: 10_000 });
+  await expect(canvas.getByRole('button', { name: /Waiting for approval/ })).toHaveCount(0);
+  await expect(modelCheck).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', { name: 'Back to Operate' }).click();
+  await expect(page).toHaveURL(/\/operate$/);
+});
+
+test('native stop confirms and sends the exact Run ID, never the latest', async ({ page }) => {
+  const workflowId = 'external-approval';
+  const runId = '8c4502ce-9dd9-4c67-8812-f0cc4f036add';
+  const otherRunId = 'acefd1dd-94cc-45d5-a8f9-abfaacfe6508';
+  let stopped = false;
+  const requests: string[] = [];
+  await page.route('**/api/executions/temporal', (route) => route.fulfill({ json: { items: [
+    { workflowId, runId, status: stopped ? 'terminated' : 'running', type: 'Approval',
+      nativeTraceAvailable: true, nativeActionsAvailable: !stopped },
+    { workflowId, runId: otherRunId, status: 'continued_as_new', type: 'Approval',
+      nativeTraceAvailable: true, nativeActionsAvailable: false },
+  ] } }));
+  await page.route('**/api/executions/**/terminate', (route) => {
+    requests.push(new URL(route.request().url()).pathname);
+    stopped = true;
+    return route.fulfill({ status: 202, json: { workflowId, runId, status: 'accepted' } });
+  });
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/operate');
+  const board = page.getByRole('region', { name: 'Runs board' });
+  const row = board.getByRole('row').filter({ has: page.getByRole('button', { name: `Copy runId ${runId}` }) });
+  const older = board.getByRole('row').filter({ has: page.getByRole('button', { name: `Copy runId ${otherRunId}` }) });
+  await expect(row.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0);
+  await expect(older.getByRole('button', { name: 'Terminate', exact: true })).toHaveCount(0);
+
+  const dismiss = page.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+  await row.getByRole('button', { name: 'Terminate', exact: true }).click();
+  await dismiss;
+  expect(requests).toEqual([]);
+
+  const accept = page.waitForEvent('dialog').then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.accept();
+    expect(message).toContain(runId);
+  });
+  await row.getByRole('button', { name: 'Terminate', exact: true }).click();
+  await accept;
+  await expect(page.getByRole('main', { name: 'Operate' }).getByRole('status')).toContainText('Termination requested');
+  expect(requests).toEqual([`/api/executions/temporal/${workflowId}/${runId}/terminate`]);
+  await expect(row.getByRole('button', { name: 'Terminate', exact: true })).toHaveCount(0);
 });
 
 for (const theme of ['light', 'dark'] as const) {

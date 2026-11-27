@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { HEALTH_LABEL, type HealthState } from './health.js';
+import { useI18n } from '../i18n.js';
 
 /** A "Test" button plus the resulting verdict, used inside the modals. */
 export function TestRow({
@@ -25,14 +26,15 @@ export function TestRow({
   onTest(): void;
   label: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="modal-test">
       <button type="button" className="btn btn-sm" onClick={onTest} disabled={health === 'testing'}>
-        {health === 'testing' ? 'Testing…' : label}
+        {health === 'testing' ? t('Testing…') : label}
       </button>
       {health && health !== 'testing' && (
         <span className={`conn-badge ${health.ok ? 'conn-ok' : 'conn-warn'}`} title={health.message}>
-          {HEALTH_LABEL[health.status]}
+          {t(HEALTH_LABEL[health.status])}
           {health.message ? <span className="conn-badge-msg"> · {health.message}</span> : ''}
         </span>
       )}

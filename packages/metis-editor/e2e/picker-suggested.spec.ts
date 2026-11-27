@@ -24,7 +24,7 @@ import { login, addStep } from './helpers.js';
 
 test('an empty canvas is nudged to start with a trigger', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/suggest-empty/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await page.getByRole('button', { name: 'Add step' }).click();
   const suggested = page.locator('.library .lib-suggested');
   await expect(suggested.locator('.group-label')).toHaveText(/Start with a trigger/);
@@ -33,7 +33,7 @@ test('an empty canvas is nudged to start with a trigger', async ({ page }) => {
 
 test('adding after a trigger suggests a next step (not another trigger)', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/suggest-next/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Webhook Start/);
 
   // Open the library from the trigger's "+": suggestions follow from the trigger.

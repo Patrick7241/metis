@@ -24,6 +24,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogueEntry, JsonSchema, JsonSchemaProperty, WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
+import { fieldCopy, optionCopy } from '../node-copy.js';
 import { toast } from '../../toast-store.js';
 import { fromDraftValue, RICH_WIDGETS, toDraftValue, widgetFor, type Widget } from './schema.js';
 import { BodyEditor, HeadersEditor, MethodPills } from './widgets.js';
@@ -59,6 +61,7 @@ function SimpleControl({
   onChange,
   language,
   ariaLabel,
+  nodeType,
 }: {
   id: string;
   widget: Widget;
@@ -71,17 +74,19 @@ function SimpleControl({
   language?: EditorLanguage;
   /** The editor is a contenteditable, so it cannot be named by <label for>. */
   ariaLabel?: string;
+  nodeType: string;
 }) {
+  const { locale, t } = useI18n();
   const common = { id, 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy };
   const set = (event: { target: { value: string } }) => onChange(event.target.value);
 
   if (widget === 'select') {
     return (
       <select {...common} value={draft} onChange={set}>
-        <option value="">Choose</option>
+        <option value="">{t('Choose')}</option>
         {(property.enum ?? []).map((option) => (
           <option key={String(option)} value={String(option)}>
-            {String(option)}
+            {optionCopy(nodeType, String(option), locale)}
           </option>
         ))}
       </select>
@@ -151,10 +156,10 @@ function Field({
   onDraft(next: string): void;
 }) {
   const flow = useFlow();
+  const { locale, t } = useI18n();
   const widget = widgetFor(name, property);
   const id = `field-${name}`;
-  const label = property.title ?? name;
-  const help = property.description;
+  const { label, help } = fieldCopy(node.type, name, property, locale);
   const helpId = help ? `${id}-help` : undefined;
   const errId = error ? `${id}-err` : undefined;
   const describedBy = [helpId, errId].filter(Boolean).join(' ') || undefined;
@@ -188,6 +193,7 @@ function Field({
           onChange={onDraft}
           language={editorLanguageFor(name, widget, node.data?.config)}
           ariaLabel={label}
+          nodeType={node.type}
         />
       )}
       {help && (
@@ -197,7 +203,7 @@ function Field({
       )}
       {error && (
         <div className="field-error" id={errId} role="alert">
-          {error}
+          {error === 'must be a number' || error === 'must be valid JSON' ? t(error) : error}
         </div>
       )}
     </div>
@@ -303,9 +309,10 @@ export function SetupPanel({
   };
 
   const hasUpstream = flow.edges.some((edge) => edge.target === node.id);
+  const { locale, t } = useI18n();
   const upstream = useMemo(
-    () => collectUpstreamVariables({ nodeId: node.id, nodes: flow.nodes, edges: flow.edges, catalogue }),
-    [node.id, flow.nodes, flow.edges, catalogue],
+    () => collectUpstreamVariables({ nodeId: node.id, nodes: flow.nodes, edges: flow.edges, catalogue, locale }),
+    [node.id, flow.nodes, flow.edges, catalogue, locale],
   );
 
   // Remember the last reference-meaningful field focused inside this panel, so a
@@ -343,7 +350,7 @@ export function SetupPanel({
       insertAtCursor(target, reference);
     } else {
       navigator.clipboard?.writeText(reference)?.catch(() => undefined);
-      toast.info('Reference copied - focus a field to insert it directly');
+      toast.info(t('Reference copied - focus a field to insert it directly'));
     }
   };
 
@@ -351,7 +358,7 @@ export function SetupPanel({
     <div className="setup-panel" ref={panelRef}>
       <details className="io-region" open={hasUpstream}>
         <summary>
-          <span>What it receives</span>
+          <span>{t('What it receives')}</span>
         </summary>
         <div className="io-region-body">
           <VariablePalette sources={upstream} onInsert={insertReference} />
@@ -359,9 +366,9 @@ export function SetupPanel({
       </details>
 
       {names.length === 0 ? (
-        <p className="ins-placeholder">This step needs no settings.</p>
+        <p className="ins-placeholder">{t('This step needs no settings.')}</p>
       ) : (
-        <section className="ins-region" aria-label="Configure">
+        <section className="ins-region" aria-label={t('Configure')}>
           {hasConnector && <ConnectorPicker node={node} scope={connectorScope} />}
           {dataBuilderField && <DataBuilder node={node} />}
           {switchBuilderField && <SwitchBuilder node={node} />}
@@ -378,7 +385,7 @@ export function SetupPanel({
           {requiredNames.length > 0 && optionalNames.length > 0 && (
             <details className="disclosure">
               <summary>
-                <span>Show advanced</span>
+                <span>{t('Show advanced')}</span>
                 <span className="disclosure-count">{optionalNames.length}</span>
               </summary>
               <div className="disclosure-body">{optionalNames.map(renderField)}</div>
@@ -389,7 +396,7 @@ export function SetupPanel({
 
       <details className="io-region" open={isSampleable(node.type)}>
         <summary>
-          <span>Passes on</span>
+          <span>{t('Passes on')}</span>
         </summary>
         <div className="io-region-body">
           {isSampleable(node.type) && <SampleRequest node={node} />}
@@ -399,7 +406,7 @@ export function SetupPanel({
 
       <details className="io-region">
         <summary>
-          <span>Details</span>
+          <span>{t('Details')}</span>
         </summary>
         <div className="io-region-body">
           <DetailsSection node={node} />
@@ -411,26 +418,27 @@ export function SetupPanel({
 
 /** Free-form notes and tags for the step, persisted with the workflow. */
 function DetailsSection({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const tags = Array.isArray(node.data?.metadata?.tags) ? (node.data.metadata.tags as string[]) : [];
   return (
     <div className="ins-region">
       <div className="field">
-        <label htmlFor="details-notes">Notes</label>
+        <label htmlFor="details-notes">{t('Notes')}</label>
         <textarea
           id="details-notes"
           rows={3}
           value={node.data?.description ?? ''}
-          placeholder="What this step is for"
+          placeholder={t('What this step is for')}
           onChange={(event) => flow.updateDescription(node.id, event.target.value)}
         />
       </div>
       <div className="field">
-        <label htmlFor="details-tags">Tags</label>
+        <label htmlFor="details-tags">{t('Tags')}</label>
         <input
           id="details-tags"
           value={tags.join(', ')}
-          placeholder="comma, separated"
+          placeholder={t('comma, separated')}
           onChange={(event) =>
             flow.updateMetadata(node.id, {
               tags: event.target.value

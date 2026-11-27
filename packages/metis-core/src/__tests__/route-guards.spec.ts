@@ -25,16 +25,18 @@
  * and holds the ungated ones against a named list, instead of testing the one
  * route that was reported. A new ungated route fails here on the day it lands.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { SingleTenantIdentity, FakeExecutionPort, FakeCredentialPort } from '@mindlynx/metis-ports';
+import { SingleTenantIdentity, FakeExecutionPort, FakeCredentialPort, type NativeRunTrace, type ExecutionPort } from '@mindlynx/metis-ports';
 import {
   DataGateway,
+  AuditStore,
   SqliteAdapter,
   WorkflowStore,
+  registerAuditTable,
   registerWorkflowTables,
 } from '@mindlynx/metis-data-gateway';
 import { buildCoreServer } from '../server.js';
@@ -53,12 +55,13 @@ const login = async (app: FastifyInstance, userId: string) =>
 
 /**
  * Routes that answer without an action gate ON PURPOSE. Reads a viewer is
- * meant to have, plus the three that are reached before a session exists at
- * all (sign-in and the two state-authed provider callbacks). Anything not on
+ * meant to have, plus the sign-in and provider callbacks that are reached
+ * before a session exists. Anything not on
  * this list must carry a gate.
  */
 const UNGATED_BY_DESIGN = new Set([
   'POST /api/auth/login', //                     the sign-in itself
+  'POST /api/auth/local-admin', //               explicit opt-in, direct loopback checks
   'GET /api/oauth/callback', //                  state-authed provider redirect
   'GET /api/account/callback', //                state-authed provider redirect, PKCE
   'GET /api/auth/me', //                         the caller's own session
@@ -125,6 +128,7 @@ describe('every route carries an action gate unless it is named as ungated', () 
       store,
       executions: new FakeExecutionPort(),
       credentials: new FakeCredentialPort(),
+      localAdminSecret: 'route-sweep-only',
     });
     // Routes inside the authed scope register during ready(), so a hook added
     // here still sees them; the three registered eagerly are the public ones.
@@ -217,5 +221,142 @@ describe('POST /api/apiworkflow/* runs a published workflow', () => {
     const response = await call(editor);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ ok: 1 });
+  });
+});
+
+describe('native Temporal run management', () => {
+  const runId = '8c4502ce-9dd9-4c67-8812-f0cc4f036add';
+  const trace: NativeRunTrace = {
+    workflowId: 'native-demo', runId, workflowType: 'ModelLifecycle', status: 'RUNNING',
+    steps: [{ id: '1', label: 'Started', state: 'completed' }], truncated: false,
+  };
+  const nativeRunTrace = vi.fn(async (id: string, run: string) =>
+    id === trace.workflowId && run === runId ? trace : undefined);
+  const nativeRunAction = vi.fn<NonNullable<ExecutionPort['nativeRunAction']>>().mockResolvedValue('accepted');
+  const replyToNativeGreeting = vi.fn<NonNullable<ExecutionPort['replyToNativeGreeting']>>().mockResolvedValue('submitted');
+  let app: FastifyInstance;
+  let admin: string;
+  let viewer: string;
+  let editor: string;
+  let audit: AuditStore;
+
+  beforeAll(async () => {
+    const identity = await SingleTenantIdentity.create('t1', [
+      ...USERS, { userId: 'owner', secret: 'pw', role: 'admin' },
+    ]);
+    const executions = Object.assign(new FakeExecutionPort(), {
+      namespace: 'native-test',
+      nativeRunTrace,
+      nativeRunAction,
+      replyToNativeGreeting,
+      list: async () => [
+        { workflowId: trace.workflowId, runId, type: trace.workflowType, status: 'running' as const },
+        { workflowId: 'metis-run', runId, type: 'helixWorkflow', status: 'completed' as const },
+        { workflowId: 'closed-native-run', runId, type: trace.workflowType, status: 'continued_as_new' as const },
+      ],
+    });
+    const gateway = new DataGateway(new SqliteAdapter(join(mkdtempSync(join(tmpdir(), 'metis-native-')), 'a.db')));
+    registerWorkflowTables(gateway);
+    registerAuditTable(gateway);
+    const store = new WorkflowStore(gateway);
+    await store.writeExecutionMeta({
+      tenantId: 't1', executionId: 'metis-run', workflowId: 'wf-mine', status: 'completed',
+      startTime: '2026-07-03T12:00:00.000Z',
+    });
+    audit = new AuditStore(gateway);
+    app = buildCoreServer({ identity, store, executions, audit });
+    admin = await login(app, 'owner');
+    viewer = await login(app, 'watcher');
+    editor = await login(app, 'ed');
+  });
+
+  afterAll(async () => { await app?.close(); });
+
+  const headers = (token?: string) => token ? { authorization: `Bearer ${token}` } : {};
+  const url = (id: string, run: string) => `/api/executions/temporal/${id}/${run}/trace`;
+  const stop = (action: string, token?: string, id = trace.workflowId, run = runId) => app.inject({
+    method: 'POST', url: `/api/executions/temporal/${id}/${run}/${action}`, headers: headers(token),
+  });
+
+  it('does not ask Temporal for history without admin access', async () => {
+    nativeRunTrace.mockClear();
+    expect((await app.inject({ url: url(trace.workflowId, runId) })).statusCode).toBe(401);
+    expect((await app.inject({ url: url(trace.workflowId, runId), headers: headers(viewer) })).statusCode).toBe(403);
+    expect(nativeRunTrace).not.toHaveBeenCalled();
+  });
+
+  it('returns the observed steps of the exact run without caching', async () => {
+    const response = await app.inject({ url: url(trace.workflowId, runId), headers: headers(admin) });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toEqual({ ...trace, namespace: 'native-test' });
+    expect(nativeRunTrace).toHaveBeenLastCalledWith(trace.workflowId, runId);
+    expect((await app.inject({ url: url(trace.workflowId, 'latest'), headers: headers(admin) })).statusCode).toBe(400);
+    expect((await app.inject({ url: url('unknown-workflow', runId), headers: headers(admin) })).statusCode).toBe(404);
+  });
+
+  it('only offers native control to admins and does not offer to stop closed runs', async () => {
+    const list = async (token: string) => (await app.inject({ url: '/api/executions/temporal', headers: headers(token) })).json().items;
+    expect(await list(admin)).toMatchObject([
+      { workflowId: trace.workflowId, nativeTraceAvailable: true, nativeActionsAvailable: true },
+      { workflowId: 'metis-run', nativeTraceAvailable: false, nativeActionsAvailable: false },
+      { workflowId: 'closed-native-run', nativeTraceAvailable: true, nativeActionsAvailable: false },
+    ]);
+    for (const row of await list(viewer)) {
+      expect(row).toMatchObject({ nativeTraceAvailable: false, nativeActionsAvailable: false, metisActionsAvailable: false });
+    }
+  });
+
+  it('does not forward unauthorized, invalid or Metis-owned requests to Temporal', async () => {
+    nativeRunAction.mockClear();
+    expect((await stop('terminate')).statusCode).toBe(401);
+    expect((await stop('cancel', viewer)).statusCode).toBe(403);
+    expect((await stop('terminate', editor)).statusCode).toBe(403);
+    expect((await stop('reset', admin)).statusCode).toBe(400);
+    expect((await stop('terminate', admin, trace.workflowId, 'latest')).statusCode).toBe(400);
+    expect((await stop('terminate', admin, 'metis-run')).statusCode).toBe(404);
+    expect(nativeRunAction).not.toHaveBeenCalled();
+  });
+
+  it('records who stopped which run and returns acceptance, not a final status', async () => {
+    const accepted = await stop('cancel', admin);
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.json()).toEqual({ workflowId: trace.workflowId, runId, status: 'accepted' });
+    expect(nativeRunAction).toHaveBeenLastCalledWith('cancel', trace.workflowId, runId, undefined);
+    expect(await audit.list('t1', { action: 'native_execution.cancel_requested' })).toMatchObject([
+      { actor: 'owner', entityId: trace.workflowId, detail: { runId } },
+    ]);
+  });
+
+  it('distinguishes a missing run from an already-closed one', async () => {
+    nativeRunAction.mockResolvedValueOnce('not_found').mockResolvedValueOnce('not_running');
+    expect((await stop('terminate', admin)).statusCode).toBe(404);
+    expect((await stop('terminate', admin)).statusCode).toBe(409);
+    expect(await audit.list('t1', { action: 'native_execution.terminate_requested' })).toEqual([]);
+  });
+
+  const replyToGreeting = (token: string, reply: string, run = runId) => app.inject({
+    method: 'POST', url: `/api/executions/temporal/greeting-demo/${run}/greeting-reply`,
+    headers: headers(token), payload: { reply },
+  });
+
+  it('validates the admin, exact run and reply before forwarding the greeting update', async () => {
+    replyToNativeGreeting.mockClear();
+    expect((await replyToGreeting(viewer, '你好')).statusCode).toBe(403);
+    expect((await replyToGreeting(admin, '你好', 'latest')).statusCode).toBe(400);
+    expect((await replyToGreeting(admin, '  ')).statusCode).toBe(400);
+    expect((await replyToGreeting(admin, '你'.repeat(501))).statusCode).toBe(400);
+    expect(replyToNativeGreeting).not.toHaveBeenCalled();
+    expect((await replyToGreeting(admin, '  你好，我同意。 ')).statusCode).toBe(200);
+    expect(replyToNativeGreeting).toHaveBeenCalledWith('greeting-demo', runId, '你好，我同意。');
+    const entries = await audit.list('t1', { action: 'native_execution.greeting_replied' });
+    expect(entries).toMatchObject([{ actor: 'owner', entityId: 'greeting-demo' }]);
+    expect(entries[0]?.detail).toEqual({ runId });
+  });
+
+  it('reports a no-longer-waiting run or an unconfirmed update without claiming it succeeded', async () => {
+    replyToNativeGreeting.mockResolvedValueOnce('not_waiting').mockResolvedValueOnce('not_confirmed');
+    expect((await replyToGreeting(admin, '你好')).statusCode).toBe(409);
+    expect((await replyToGreeting(admin, '你好')).statusCode).toBe(504);
   });
 });

@@ -27,6 +27,8 @@
  * payload needs it, not before.
  */
 
+import type { Message } from '../../i18n.js';
+
 export interface SampleOutputRow {
   key: string;
   type: string;
@@ -35,7 +37,7 @@ export interface SampleOutputRow {
 
 export interface InferResult {
   rows: SampleOutputRow[];
-  error?: string;
+  error?: Message;
 }
 
 /** The JSON type name for a value, distinguishing null and array from object. */

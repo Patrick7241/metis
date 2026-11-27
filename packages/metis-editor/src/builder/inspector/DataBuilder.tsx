@@ -26,6 +26,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import { Modal } from './Modal.js';
 import { CodeEditor } from './CodeEditor.js';
 import {
@@ -50,10 +51,11 @@ const OPERATIONS = [
   { value: 'insert', label: 'Insert (add a row)' },
   { value: 'update', label: 'Update (change rows)' },
   { value: 'delete', label: 'Delete (remove rows)' },
-];
+] as const;
 const OPERATORS = ['=', '!=', '<', '>', '<=', '>=', 'LIKE', 'ILIKE'];
 
 export function DataBuilder({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const config = (node.data?.config ?? {}) as Record<string, unknown>;
   const connectionId = String(config.connectorId ?? '');
@@ -172,7 +174,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
 
   return (
     <div className="data-builder" data-field="dataBuilder">
-      <div className="seg" role="tablist" aria-label="How to get data">
+      <div className="seg" role="tablist" aria-label={t('How to get data')}>
         <button
           type="button"
           role="tab"
@@ -180,7 +182,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
           className={`seg-btn${state.mode === 'sql' ? ' active' : ''}`}
           onClick={() => commit({ ...state, mode: 'sql' })}
         >
-          Write SQL
+          {t('Write SQL')}
         </button>
         <button
           type="button"
@@ -189,23 +191,23 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
           className={`seg-btn${state.mode === 'build' ? ' active' : ''}`}
           onClick={() => commit({ ...state, mode: 'build' })}
         >
-          Build a query
+          {t('Build a query')}
         </button>
       </div>
 
       {state.mode === 'sql' ? (
         <div className="field">
-          <label htmlFor="data-query">SQL query</label>
+          <label htmlFor="data-query">{t('SQL query')}</label>
           <CodeEditor
             id="data-query"
-            ariaLabel="SQL query"
+            ariaLabel={t('SQL query')}
             value={state.query}
             onChange={(query) => commit({ ...state, query })}
             language="sql"
             minLines={5}
             placeholder="select * from orders where amount > $1"
           />
-          <p className="help">Its rows become this step&apos;s output. Use $1, $2 for parameter values.</p>
+          <p className="help">{t("Its rows become this step's output. Use $1, $2 for parameter values.")}</p>
           <div className="validate-row">
             <button
               type="button"
@@ -213,11 +215,11 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
               onClick={validate}
               disabled={!connectionId || state.query.trim() === '' || validation.status === 'checking'}
             >
-              {validation.status === 'checking' ? 'Validating' : 'Validate'}
+              {t(validation.status === 'checking' ? 'Validating' : 'Validate')}
             </button>
             {validation.status === 'ok' && validation.columns && (
               <span className="validate-ok" role="status">
-                Valid - outputs {validation.columns.map((column) => column.name).join(', ')}
+                {t('Valid - outputs {columns}', { columns: validation.columns.map((column) => column.name).join(', ') })}
               </span>
             )}
             {validation.status === 'error' && (
@@ -226,12 +228,12 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
               </span>
             )}
           </div>
-          {!connectionId && <p className="help">Pick a connection to validate.</p>}
+          {!connectionId && <p className="help">{t('Pick a connection to validate.')}</p>}
         </div>
       ) : (
         <div className="build-form">
           <div className="field">
-            <label htmlFor="data-op">Operation</label>
+            <label htmlFor="data-op">{t('Operation')}</label>
             <select
               id="data-op"
               value={state.operation}
@@ -239,14 +241,14 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
             >
               {OPERATIONS.map((op) => (
                 <option key={op.value} value={op.value}>
-                  {op.label}
+                  {t(op.label)}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="field">
-            <label htmlFor="data-table">Table</label>
+            <label htmlFor="data-table">{t('Table')}</label>
             <div className="table-field">
               {tables.length > 0 ? (
                 <select
@@ -257,7 +259,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
                     commit({ ...state, table: picked?.name ?? '', schema: picked?.schema ?? '' });
                   }}
                 >
-                  <option value="">Choose a table</option>
+                  <option value="">{t('Choose a table')}</option>
                   {tableLabels(tables).map(({ table, label }) => (
                     <option key={tableKey(table)} value={tableKey(table)}>
                       {label}
@@ -274,22 +276,22 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
               )}
               {tables.length > 0 && (
                 <button type="button" className="btn btn-sm" onClick={() => setBrowsing(true)}>
-                  Browse
+                  {t('Browse')}
                 </button>
               )}
             </div>
             {locked && (
-              <p className="help">This engine&apos;s tables are browsable in the Helix edition - type the table name here.</p>
+              <p className="help">{t("This engine's tables are browsable in the Helix edition - type the table name here.")}</p>
             )}
-            {!connectionId && <p className="help">Pick a connection to list its tables.</p>}
+            {!connectionId && <p className="help">{t('Pick a connection to list its tables.')}</p>}
           </div>
 
           {browsing && (
-            <Modal title="Choose a table" onClose={() => setBrowsing(false)}>
+            <Modal title={t('Choose a table')} onClose={() => setBrowsing(false)}>
               <input
                 className="search"
-                placeholder={`Search ${tables.length} tables`}
-                aria-label="Search tables"
+                placeholder={t('Search {count} tables', { count: tables.length })}
+                aria-label={t('Search tables')}
                 value={search}
                 autoFocus
                 onChange={(event) => setSearch(event.target.value)}
@@ -312,7 +314,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
                   </button>
                 ))}
                 {filterTables(tables, search).length === 0 && (
-                  <p className="help">No tables match &ldquo;{search.trim()}&rdquo;.</p>
+                  <p className="help">{t('No tables match “{query}”.', { query: search.trim() })}</p>
                 )}
               </div>
             </Modal>
@@ -320,8 +322,8 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
 
           {NEEDS_VALUES.has(state.operation) && (
             <RowEditor
-              label="Values"
-              addLabel="Add a value"
+              label={t('Values')}
+              addLabel={t('Add a value')}
               rows={state.values}
               blank={{ column: '', value: '' }}
               render={(row, patch) => (
@@ -329,13 +331,13 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
                   <input
                     className="kv-key"
                     value={row.column}
-                    placeholder="column"
+                    placeholder={t('column')}
                     onChange={(event) => patch({ column: event.target.value })}
                   />
                   <input
                     className="kv-val"
                     value={row.value}
-                    placeholder="value"
+                    placeholder={t('value')}
                     onChange={(event) => patch({ value: event.target.value })}
                   />
                 </>
@@ -346,8 +348,8 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
 
           {NEEDS_WHERE.has(state.operation) && (
             <RowEditor
-              label={state.operation === 'select' ? 'Filters (optional)' : 'Which rows (required)'}
-              addLabel="Add a filter"
+              label={t(state.operation === 'select' ? 'Filters (optional)' : 'Which rows (required)')}
+              addLabel={t('Add a filter')}
               rows={state.where}
               blank={{ column: '', operator: '=', value: '' }}
               render={(row, patch) => (
@@ -355,7 +357,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
                   <input
                     className="kv-key"
                     value={row.column}
-                    placeholder="column"
+                    placeholder={t('column')}
                     onChange={(event) => patch({ column: event.target.value })}
                   />
                   <select
@@ -372,7 +374,7 @@ export function DataBuilder({ node }: { node: WorkflowNode }) {
                   <input
                     className="kv-val"
                     value={row.value}
-                    placeholder="value"
+                    placeholder={t('value')}
                     onChange={(event) => patch({ value: event.target.value })}
                   />
                 </>
@@ -402,6 +404,7 @@ function RowEditor<T>({
   render: (row: T, patch: (change: Partial<T>) => void) => ReactNode;
   onChange: (rows: T[]) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="row-editor">
       <span className="op-extra-label">{label}</span>
@@ -412,7 +415,7 @@ function RowEditor<T>({
             <button
               type="button"
               className="btn btn-sm kv-remove"
-              aria-label="Remove"
+              aria-label={t('Remove')}
               onClick={() => onChange(rows.filter((_, i) => i !== index))}
             >
               ×

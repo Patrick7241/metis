@@ -14,14 +14,16 @@
  * limitations under the License.
  */
 import { HEALTH_LABEL, type HealthState } from './health.js';
+import { useI18n } from '../i18n.js';
 
 /** A connection's health as a status pill (Untested / Testing / verdict). */
 export function HealthPill({ health }: { health: HealthState }) {
-  if (health === undefined) return <span className="conn-badge">Untested</span>;
-  if (health === 'testing') return <span className="conn-badge conn-testing">Testing…</span>;
+  const { t } = useI18n();
+  if (health === undefined) return <span className="conn-badge">{t('Untested')}</span>;
+  if (health === 'testing') return <span className="conn-badge conn-testing">{t('Testing…')}</span>;
   return (
     <span className={`conn-badge ${health.ok ? 'conn-ok' : 'conn-warn'}`} title={health.message}>
-      {HEALTH_LABEL[health.status]}
+      {t(HEALTH_LABEL[health.status])}
     </span>
   );
 }

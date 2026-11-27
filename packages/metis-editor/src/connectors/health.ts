@@ -21,10 +21,11 @@
  */
 import { useState } from 'react';
 import { type ConnectionHealth } from '../api.js';
+import type { Message } from '../i18n.js';
 
 export type HealthState = ConnectionHealth | 'testing' | undefined;
 
-export const HEALTH_LABEL: Record<ConnectionHealth['status'], string> = {
+export const HEALTH_LABEL: Record<ConnectionHealth['status'], Message> = {
   ok: 'Active',
   auth_failed: 'Auth failed',
   unreachable: 'Unreachable',

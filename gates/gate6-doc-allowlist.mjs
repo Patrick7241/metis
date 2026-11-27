@@ -43,6 +43,7 @@ const ALLOWED = new Set([
   'docs/connectors.md',
   'docs/running-tests.md',
   'docs/mcp.md',
+  'docs/temporal-coverage.md',
   'docs/pricing.md',
   'deploy/aws/README.md',
 ]);

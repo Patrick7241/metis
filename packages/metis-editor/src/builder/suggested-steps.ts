@@ -36,6 +36,6 @@ export function suggestedStepTypes(fromCategory: string | undefined, hasNodes: b
   return hasNodes ? COMMON_STEPS : START_TRIGGERS;
 }
 
-export function suggestedTitle(fromCategory: string | undefined, hasNodes: boolean): string {
+export function suggestedTitle(fromCategory: string | undefined, hasNodes: boolean): 'Start with a trigger' | 'Suggested next' {
   return !fromCategory && !hasNodes ? 'Start with a trigger' : 'Suggested next';
 }

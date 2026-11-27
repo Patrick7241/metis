@@ -70,6 +70,46 @@ test('a live run streams status over the WebSocket and flips to completed', asyn
   ).toBeVisible();
 });
 
+test('workflow runs show request errors and restore the open preview after detail', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/executions?workflowId=wf-runs-demo', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto('http://127.0.0.1:4180/workflows/wf-runs-demo/runs');
+  await expect(page.getByRole('alert')).toContainText('Could not load run history.');
+  await expect(page.getByRole('heading', { name: 'No runs yet' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  const row = page.locator('.run-row', { hasText: 'exec_seeded_1' });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('link', { name: 'Open the full detail page' }).click();
+  await expect(page.locator('.exec-id')).toHaveText('exec_seeded_1');
+  await page.getByRole('link', { name: 'Back to runs' }).click();
+  await expect(page).toHaveURL(/\?run=exec_seeded_1$/);
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.wf-run-preview')).toContainText('node-demo-a');
+});
+
+test('a delayed preview cannot replace a different selected run', async ({ page }) => {
+  await login(page);
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const requested = page.waitForRequest('**/api/executions/exec_seeded_1');
+  await page.route('**/api/executions/exec_seeded_1', async (route) => {
+    await delayed;
+    await route.continue();
+  });
+  await page.goto('http://127.0.0.1:4180/workflows/wf-runs-demo/runs');
+  await page.locator('.run-row', { hasText: 'exec_seeded_1' }).click();
+  await requested;
+  try {
+    await page.locator('.run-row', { hasText: 'exec_seeded_failed' }).click();
+    await expect(page.locator('.wf-run-preview')).toContainText('node-fails');
+  } finally {
+    release();
+  }
+  await expect(page.locator('.wf-run-preview')).not.toContainText('node-demo-a');
+  await expect(page.locator('.wf-run-preview')).toContainText('node-fails');
+});
+
 test('an execution deep-links to a full detail page with meta and steps', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/executions/exec_seeded_1');
@@ -110,7 +150,7 @@ test('versioning: the run shows its definition version; the builder lists histor
   await page.getByRole('button', { name: 'Versions' }).click();
   const row = page.locator('.versions-row').first();
   await expect(row).toContainText('v1\u00b7c0');
-  await expect(row.locator('.status')).toHaveText('published');
+  await expect(row.locator('.status')).toHaveText('Published');
   await expect(row).toContainText('2 steps');
 });
 
@@ -151,6 +191,22 @@ test('an unknown execution shows a friendly empty state', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Back to Operate' })).toBeVisible();
 });
 
+test('run detail retries a failed read and updates a running result in place', async ({ page }) => {
+  await login(page);
+  const executionId = 'exec_live_detail_test';
+  let reads = 0;
+  await page.route(`**/api/executions/${executionId}`, (route) => {
+    reads += 1;
+    if (reads === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { meta: { executionId, workflowId: 'wf-runs-demo', status: reads === 2 ? 'running' : 'completed' }, logs: [] } });
+  });
+  await page.goto(`http://127.0.0.1:4180/executions/${executionId}`);
+  await expect(page.getByRole('alert')).toHaveText('Could not load this run.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.exec-meta .status')).toHaveText('running');
+  await expect(page.locator('.exec-meta .status')).toHaveText('completed');
+});
+
 test('the builder Run button runs in place and paints step states, without leaving', async ({
   page,
 }) => {
@@ -181,4 +237,31 @@ test('the builder Run button runs in place and paints step states, without leavi
   await expect(page.locator('.toast-info', { hasText: 'Run started' })).toBeVisible();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
   await expect(page.locator('.metis-node.is-completed').first()).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.b-run-watch')).toContainText('Manual run: completed');
+  await page.getByRole('link', { name: 'Run detail', exact: true }).click();
+  await expect(page.locator('.exec-meta .status')).toHaveText('completed');
+  await page.getByRole('link', { name: 'Back to builder' }).click();
+  await expect(page.locator('.metis-node')).toHaveCount(2);
+});
+
+test('a manual run still in flight is not marked finished when canvas checks stop', async ({ page }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  const executionId = 'exec_slow_builder_test';
+  await page.route('**/api/executions', (route) => route.fulfill({ status: 202, json: { executionId } }));
+  let detailCalls = 0;
+  await page.route(`**/api/executions/${executionId}`, (route) => {
+    detailCalls += 1;
+    // The stored record can be briefly missing after the start is accepted.
+    if (detailCalls <= 2) return route.fulfill({ status: 404 });
+    return route.fulfill({ json: { meta: { executionId, status: 'running' }, logs: [] } });
+  });
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await addStep(page, /Webhook Start/);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('.b-run-watch')).toContainText('Manual run: running');
+  await expect(page.locator('.b-run-watch')).toContainText('Status checks paused.', { timeout: 22_000 });
+  await expect(page.getByRole('link', { name: 'Run detail' })).toHaveAttribute('href', `/executions/${executionId}`);
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+  await expect(page.locator('.toast-success', { hasText: 'Run finished' })).toHaveCount(0);
 });

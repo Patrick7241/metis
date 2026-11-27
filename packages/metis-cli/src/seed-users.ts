@@ -74,6 +74,16 @@ export function assertServableSecret(env: Record<string, string | undefined>): v
   );
 }
 
+export function resolveLocalAdminSecret(env: Record<string, string | undefined>, host: string): string | undefined {
+  if (env.METIS_LOCAL_AUTO_LOGIN !== 'true') return undefined;
+  if (host !== '127.0.0.1') throw new Error('METIS_LOCAL_AUTO_LOGIN requires METIS_HOST=127.0.0.1.');
+  const secret = configuredSecret(env);
+  if (secret === DEFAULT_ADMIN_SECRET || insecureDemoOptIn(env)) {
+    throw new Error('METIS_LOCAL_AUTO_LOGIN requires a private METIS_ADMIN_SECRET and no METIS_INSECURE_DEMO.');
+  }
+  return secret;
+}
+
 export function seedUsers(env: Record<string, string | undefined>): UserSeed[] {
   const adminSecret = configuredSecret(env);
 

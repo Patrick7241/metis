@@ -24,7 +24,7 @@ import { login, addStep } from './helpers.js';
 
 test('stop and error: terminal node, message persists', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/flow-stop/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /Stop and Error/);
@@ -50,7 +50,7 @@ test('stop and error: terminal node, message persists', async ({ page }) => {
 
 test('merge: mode select persists; noop needs no settings', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/flow-merge/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Merge/);
@@ -71,7 +71,7 @@ test('merge: mode select persists; noop needs no settings', async ({ page }) => 
 
 test('filter: conditions authored visually persist; kept/discarded handles render', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/flow-filter/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Filter/);
@@ -98,7 +98,7 @@ test('filter: conditions authored visually persist; kept/discarded handles rende
 
 test('the Guide tab explains a node: what it is, how it works', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/guide-check/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Loop/);
   await page.locator('.metis-node[data-node-type="loop"]').click();
@@ -118,7 +118,7 @@ test('the Guide tab explains a node: what it is, how it works', async ({ page })
 
 test('compare datasets: four handles render and config persists', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/flow-compare/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /Compare Datasets/);

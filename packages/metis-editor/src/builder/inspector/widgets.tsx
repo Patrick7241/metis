@@ -23,6 +23,7 @@
  * flows straight through the flow store and back.
  */
 import { useState } from 'react';
+import { useI18n, type Message } from '../../i18n.js';
 import type { JsonSchemaProperty } from '../../api.js';
 import { CodeEditor } from './CodeEditor.js';
 
@@ -38,6 +39,7 @@ interface RichProps {
 const PRIMARY_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 export function MethodPills({ id, value, property, describedBy, onCommit }: RichProps) {
+  const { t } = useI18n();
   const options = (property.enum ?? PRIMARY_METHODS).map(String);
   const current = typeof value === 'string' ? value : '';
   const primary = options.filter((option) => PRIMARY_METHODS.includes(option));
@@ -58,11 +60,11 @@ export function MethodPills({ id, value, property, describedBy, onCommit }: Rich
       {overflow.length > 0 && (
         <select
           className="pill-overflow"
-          aria-label="More methods"
+          aria-label={t('More methods')}
           value={overflow.includes(current) ? current : ''}
           onChange={(event) => event.target.value && onCommit(event.target.value)}
         >
-          <option value="">More</option>
+          <option value="">{t('More')}</option>
           {overflow.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -101,6 +103,7 @@ function toRows(value: unknown): HeaderRow[] {
 const BLANK_ROW: HeaderRow = { key: '', value: '', enabled: true };
 
 export function HeadersEditor({ id, value, describedBy, onCommit }: RichProps) {
+  const { t } = useI18n();
   // Local rows so a freshly-added blank row survives (the store drops blanks).
   // Remounted per node via a key on the field, so this seeds from that node.
   const [rows, setRows] = useState<HeaderRow[]>(() => {
@@ -128,29 +131,29 @@ export function HeadersEditor({ id, value, describedBy, onCommit }: RichProps) {
             <input
               type="checkbox"
               checked={row.enabled}
-              aria-label={`Enable header ${row.key || index + 1}`}
+              aria-label={t('Enable header {name}', { name: row.key || index + 1 })}
               onChange={(event) => update(index, { enabled: event.target.checked })}
             />
             <span className="switch-track" aria-hidden="true" />
           </label>
           <input
             className="kv-key"
-            placeholder="Name"
-            aria-label={`Header ${index + 1} name`}
+            placeholder={t('Name')}
+            aria-label={t('Header {number} name', { number: index + 1 })}
             value={row.key}
             onChange={(event) => update(index, { key: event.target.value })}
           />
           <input
             className="kv-val"
-            placeholder="Value"
-            aria-label={`Header ${index + 1} value`}
+            placeholder={t('Value')}
+            aria-label={t('Header {number} value', { number: index + 1 })}
             value={row.value}
             onChange={(event) => update(index, { value: event.target.value })}
           />
           <button
             type="button"
             className="kv-remove"
-            aria-label={`Remove header ${index + 1}`}
+            aria-label={t('Remove header {number}', { number: index + 1 })}
             onClick={() => remove(index)}
           >
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -160,7 +163,7 @@ export function HeadersEditor({ id, value, describedBy, onCommit }: RichProps) {
         </div>
       ))}
       <button type="button" className="btn btn-sm kv-add" id={id} onClick={add}>
-        Add header
+        {t('Add header')}
       </button>
     </div>
   );
@@ -171,7 +174,7 @@ interface BodyValue {
   content: unknown;
 }
 
-const BODY_LABELS: Record<string, string> = {
+const BODY_LABELS: Partial<Record<string, Message>> = {
   none: 'None',
   json: 'JSON',
   form: 'Form',
@@ -186,13 +189,14 @@ function bodyContentToText(content: unknown): string {
 }
 
 export function BodyEditor({ id, value, property, describedBy, onCommit }: RichProps) {
+  const { t } = useI18n();
   const types = (property.properties?.type?.enum ?? ['none', 'json', 'form', 'text']).map(String);
   const body = (value ?? {}) as Partial<BodyValue>;
   const type = typeof body.type === 'string' ? body.type : 'none';
   // Seeded once at mount; the field is remounted per node (keyed) so this
   // reseeds on selection without clobbering the caret mid-edit.
   const [draft, setDraft] = useState(() => bodyContentToText(body.content));
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<Message>();
 
   // Commit the draft interpreted under a given type (JSON parses, else raw).
   const commitAs = (kind: string, raw: string) => {
@@ -226,24 +230,27 @@ export function BodyEditor({ id, value, property, describedBy, onCommit }: RichP
 
   return (
     <div className="body-editor" aria-describedby={describedBy}>
-      <div className="seg" role="group" aria-label="Body type" id={id}>
-        {types.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={`seg-btn${type === option ? ' active' : ''}`}
-            aria-pressed={type === option}
-            onClick={() => commitAs(option, draft)}
-          >
-            {BODY_LABELS[option] ?? option}
-          </button>
-        ))}
+      <div className="seg" role="group" aria-label={t('Body type')} id={id}>
+        {types.map((option) => {
+          const label = BODY_LABELS[option];
+          return (
+            <button
+              key={option}
+              type="button"
+              className={`seg-btn${type === option ? ' active' : ''}`}
+              aria-pressed={type === option}
+              onClick={() => commitAs(option, draft)}
+            >
+              {label ? t(label) : option}
+            </button>
+          );
+        })}
       </div>
       {type !== 'none' && (
         <>
           <div className="body-content">
             <CodeEditor
-              ariaLabel="Body content"
+              ariaLabel={t('Body content')}
               value={draft}
               onChange={setContent}
               // A JSON body gets brackets and folding; a form or free-text body
@@ -255,7 +262,7 @@ export function BodyEditor({ id, value, property, describedBy, onCommit }: RichP
           </div>
           {error && (
             <div className="field-error" role="alert">
-              {error}
+              {t(error)}
             </div>
           )}
         </>

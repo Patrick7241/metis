@@ -28,7 +28,7 @@ test('a Logic branch exposes true/false handles, and its branch wires + persists
   page,
 }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/branch-wire/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Logic/);
@@ -41,12 +41,15 @@ test('a Logic branch exposes true/false handles, and its branch wires + persists
 
   await addStep(page, /HTTP API/);
   await expect(page.locator('.metis-node')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Fit to view' }).click();
 
   // Wire the "true" branch to the HTTP node by dragging the handle.
   const trueHandle = page.locator('.react-flow__handle[data-handleid="true"]');
   const httpTarget = page
     .locator('.metis-node', { hasText: 'HTTP' })
     .locator('.react-flow__handle-left');
+  await expect(trueHandle).toBeInViewport({ ratio: 1 });
+  await expect(httpTarget).toBeInViewport({ ratio: 1 });
   const drag = async () => {
     const from = await trueHandle.boundingBox();
     const to = await httpTarget.boundingBox();
@@ -72,7 +75,7 @@ test('a Logic branch exposes true/false handles, and its branch wires + persists
 
 test('a Switch renders a fall-through branch handle (source-default)', async ({ page }) => {
   await login(page);
-  await page.goto('http://127.0.0.1:4180/workflows/switch-handles/edit');
+  await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Switch/);

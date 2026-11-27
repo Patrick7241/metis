@@ -23,10 +23,13 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { ExecutionPort, Session } from '@mindlynx/metis-ports';
+import { MetisRunTargetError, temporalVisibilityLiteral, type ExecutionPort, type Session } from '@mindlynx/metis-ports';
 import type { AuditStore, WorkflowStore } from '@mindlynx/metis-data-gateway';
 import { validateDefinition, type WorkflowDefinition } from '@mindlynx/metis-engine';
 import { requireAction } from './auth-gate.js';
+import { registerNativeExecutionRoutes } from './native-execution-routes.js';
+import { registerTemporalVisibilityRoute } from './temporal-visibility-routes.js';
+import { registerExecutionArchiveRoute } from './execution-archive-route.js';
 import { deriveWhereabouts, labelMapOf } from './whereabouts.js';
 
 const startBody = z.object({
@@ -46,7 +49,18 @@ const startBody = z.object({
 });
 
 const signalBody = z.object({ signalType: z.string().min(1), signalParams: z.unknown().optional() });
-const cancelBody = z.object({ reason: z.string().optional() });
+const controlBody = z.object({ reason: z.string().optional(), runId: z.string().min(1).max(255).optional() });
+
+async function runControl<T>(action: () => Promise<T>, reply: FastifyReply): Promise<{ value: T } | undefined> {
+  try {
+    return { value: await action() };
+  } catch (error) {
+    if (!(error instanceof MetisRunTargetError)) throw error;
+    if (error.reason === 'not_running') await reply.code(409).send({ error: 'this run is no longer running' });
+    else await reply.code(404).send({ error: 'execution not found' });
+    return undefined;
+  }
+}
 
 /**
  * Stamp WHO sent a signal, from the session, over anything the body claimed.
@@ -70,20 +84,6 @@ function withSignaller(signalParams: unknown, session: Session): unknown {
  * metis-approvals: core does not depend on that package, and one prefix is not
  * worth a dependency edge for.
  */
-/**
- * Temporal's execution statuses, exactly as its visibility query spells them.
- * Case matters to Temporal, so it matters here.
- */
-const TEMPORAL_STATUSES = new Set([
-  'Running',
-  'Completed',
-  'Failed',
-  'Canceled',
-  'Terminated',
-  'ContinuedAsNew',
-  'TimedOut',
-]);
-
 const APPROVAL_SIGNAL_PREFIX = 'approval:';
 
 /**
@@ -172,7 +172,7 @@ export function registerExecutionLifecycleRoutes(
    * and cancels it in the same breath can lose the race.
    */
   const owns = async (session: Session, executionId: string): Promise<boolean> =>
-    Boolean(await store.getExecution(session.tenantId, executionId));
+    Boolean(await store.getExecutionMeta(session.tenantId, executionId));
 
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'execution not found' });
   app.post('/api/executions', { preHandler: requireAction('edit') }, async (request, reply) => {
@@ -234,14 +234,13 @@ export function registerExecutionLifecycleRoutes(
     return reply.code(202).send({ executionId, runId: started.runId, status: 'running' });
   });
 
-  // The history list as Temporal's visibility API sees it, overlaid with the
-  // store's outcome: a Metis-failed run still RETURNS cleanly from the
-  // workflow function, so Temporal alone reports it "completed".
   // Mission control: status counts + worker/queue health in one call.
   app.get('/api/operate/summary', async (_request, reply) => {
-    const counts = executions.countByStatus ? await executions.countByStatus() : undefined;
-    const queue = executions.taskQueueHealth ? await executions.taskQueueHealth() : undefined;
-    return reply.send({ counts, queue });
+    const [counts, queue] = await Promise.all([
+      executions.countByStatus?.().catch(() => undefined),
+      executions.taskQueueHealth?.().catch(() => undefined),
+    ]);
+    return reply.send({ namespace: executions.namespace, counts, queue });
   });
 
   // Hard stop: Temporal terminate (the graceful path is /cancel).
@@ -249,14 +248,16 @@ export function registerExecutionLifecycleRoutes(
     '/api/executions/:id/terminate',
     { preHandler: requireAction('edit') },
     async (request, reply) => {
-      if (!executions.terminate) return reply.code(501).send({ error: 'terminate not supported' });
+      const terminate = executions.terminate?.bind(executions);
+      if (!terminate) return reply.code(501).send({ error: 'terminate not supported' });
       const session = request.session as Session;
       const { id } = request.params as { id: string };
       if (!(await owns(session, id))) return notFound(reply);
-      const parsed = cancelBody.safeParse(request.body ?? {});
-      const reason = parsed.success ? parsed.data.reason : undefined;
-      await executions.terminate(id, reason);
-      await trail(session, 'execution.terminated', id, { reason });
+      const parsed = controlBody.safeParse(request.body ?? {});
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid run controls' });
+      const { reason, runId } = parsed.data;
+      if (!await runControl(() => terminate(id, reason, runId), reply)) return reply;
+      await trail(session, 'execution.terminated', id, { reason, runId });
       return reply.code(202).send({ executionId: id, status: 'terminating' });
     },
   );
@@ -266,122 +267,28 @@ export function registerExecutionLifecycleRoutes(
     '/api/executions/:id/reset',
     { preHandler: requireAction('edit') },
     async (request, reply) => {
-      if (!executions.reset) return reply.code(501).send({ error: 'reset not supported' });
+      const reset = executions.reset?.bind(executions);
+      if (!reset) return reply.code(501).send({ error: 'reset not supported' });
       const session = request.session as Session;
       const { id } = request.params as { id: string };
       if (!(await owns(session, id))) return notFound(reply);
-      const parsed = cancelBody.safeParse(request.body ?? {});
-      const reason = parsed.success ? parsed.data.reason : undefined;
-      const result = await executions.reset(id, reason);
+      const parsed = controlBody.safeParse(request.body ?? {});
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid run controls' });
+      const { reason, runId } = parsed.data;
+      const result = await runControl(() => reset(id, reason, runId), reply);
+      if (!result) return reply;
       // A reset runs the work again from the first task, so every side effect
       // the run had can happen twice. Its own action name rather than a detail
       // field on another one: the trail filters actions by equality, so "who
       // re-ran this" has to be a name you can ask for.
-      await trail(session, 'execution.reset', id, { reason });
-      return reply.code(202).send({ executionId: id, runId: result.runId });
+      await trail(session, 'execution.reset', id, { reason, runId });
+      return reply.code(202).send({ executionId: id, runId: result.value.runId });
     },
   );
 
-  // The ARCHIVE: closed runs OUR store still remembers after Temporal's
-  // visibility (dev-server retention is short) has forgotten them. The
-  // detail page reads the store, so archived runs stay fully inspectable.
-  app.get('/api/executions/archive', async (request, reply) => {
-    const session = request.session as Session;
-    const visible = executions.list ? await executions.list({ limit: 100 }).catch(() => []) : [];
-    const visibleIds = new Set(visible.map((item) => item.workflowId));
-    const known = await store.listExecutions(session.tenantId, { limit: 100 });
-    const nameCache = new Map<string, string | undefined>();
-    const nameOf = async (metisWorkflowId: string) => {
-      if (!nameCache.has(metisWorkflowId)) {
-        const latest = await store.getLatestVersion(session.tenantId, metisWorkflowId);
-        nameCache.set(metisWorkflowId, latest?.name);
-      }
-      return nameCache.get(metisWorkflowId);
-    };
-    const archived = await Promise.all(
-      known.items
-        .filter(
-          (meta) =>
-            meta.status !== 'running' &&
-            !visibleIds.has(meta.executionId) &&
-            // ponytail: loop children would flood the list; reachable via
-            // their parent's Related runs instead.
-            !meta.executionId.includes('-loop-'),
-        )
-        .map(async (meta) => ({
-          executionId: meta.executionId,
-          workflowId: meta.workflowId,
-          workflowName: await nameOf(String(meta.workflowId)),
-          status: meta.status,
-          startTime: meta.startTime,
-          endTime: (meta as { endTime?: string }).endTime,
-          definitionVersion: meta.definitionVersion,
-          definitionChangeset: meta.definitionChangeset,
-        })),
-    );
-    return reply.send({ items: archived, retentionDays: store.retentionDays });
-  });
-
-  app.get('/api/executions/temporal', async (request, reply) => {
-    if (!executions.list) return reply.send({ items: [] });
-    const session = request.session as Session;
-    const query = request.query as { limit?: string; status?: string };
-    // Server-side visibility filter: Temporal does the filtering, not the
-    // browser. The letters-only test keeps quotes and operators out of the
-    // query expression; the NAME check is separate and just as necessary,
-    // because Temporal rejects an unknown status with a gRPC error that
-    // surfaced as a bare 500. `?status=running` did it - the right word in the
-    // wrong case - and the reader was told only "internal error".
-    if (query.status !== undefined && !TEMPORAL_STATUSES.has(query.status)) {
-      return reply.code(400).send({
-        error: `unknown status "${query.status}". Use one of: ${[...TEMPORAL_STATUSES].join(', ')}`,
-      });
-    }
-    const visibility = query.status ? `ExecutionStatus="${query.status}"` : undefined;
-    const items = await executions.list({
-      limit: Math.min(Number(query.limit ?? 50), 100),
-      ...(visibility ? { query: visibility } : {}),
-    });
-    const known = await store.listExecutions(session.tenantId, { limit: 100 });
-    const metaById = new Map(known.items.map((meta) => [meta.executionId, meta]));
-
-    // Name lookup + node labels per METIS workflow, cached per request.
-    const workflowCache = new Map<string, { name?: string; labels: Map<string, string> }>();
-    const workflowInfo = async (metisWorkflowId: string | undefined) => {
-      if (!metisWorkflowId) return undefined;
-      let cached = workflowCache.get(metisWorkflowId);
-      if (!cached) {
-        const latest = await store.getLatestVersion(session.tenantId, metisWorkflowId);
-        cached = { name: latest?.name, labels: labelMapOf(latest?.definition) };
-        workflowCache.set(metisWorkflowId, cached);
-      }
-      return cached;
-    };
-
-    const merged = await Promise.all(
-      items.map(async (item) => {
-        // Temporal's workflowId IS the Metis executionId.
-        const meta = metaById.get(item.workflowId);
-        const status = meta?.status ?? item.status;
-        const info = await workflowInfo(meta ? String(meta.workflowId) : undefined);
-        const base = {
-          ...item,
-          status,
-          workflowName: info?.name,
-          metisWorkflowId: meta ? String(meta.workflowId) : undefined,
-          definitionVersion: meta?.definitionVersion,
-          definitionChangeset: meta?.definitionChangeset,
-        };
-        if (status !== 'running') return base;
-        // Whereabouts for the (small) running set: parked or at which step.
-        const detail = await store.getExecution(session.tenantId, item.workflowId);
-        if (!detail) return base;
-        const where = deriveWhereabouts(detail.logs as Record<string, unknown>[], (nodeId) => info?.labels.get(nodeId));
-        return { ...base, ...where };
-      }),
-    );
-    return reply.send({ items: merged });
-  });
+  registerExecutionArchiveRoute(app, store, executions);
+  registerTemporalVisibilityRoute(app, store, executions);
+  registerNativeExecutionRoutes(app, { executions, owns, trail });
 
   // Runtime insight for ONE run: its family (parent / children - loop
   // iterations are real child runs), pending-activity retries, and
@@ -397,7 +304,7 @@ export function registerExecutionLifecycleRoutes(
     const [described, childItems] = await Promise.all([
       executions.describe(id).catch(() => undefined),
       executions.list
-        ? executions.list({ limit: 50, query: `ParentWorkflowId="${id.replaceAll('"', '')}"` }).catch(() => [])
+        ? executions.list({ limit: 50, query: `ParentWorkflowId=${temporalVisibilityLiteral(id)}` }).catch(() => [])
         : Promise.resolve([]),
     ]);
     const meta = detail.meta;
@@ -475,10 +382,11 @@ export function registerExecutionLifecycleRoutes(
       const session = request.session as Session;
       const { id } = request.params as { id: string };
       if (!(await owns(session, id))) return notFound(reply);
-      const parsed = cancelBody.safeParse(request.body ?? {});
-      const cancelReason = parsed.success ? parsed.data.reason : undefined;
-      await executions.cancel(id, cancelReason);
-      await trail(session, 'execution.cancelled', id, { reason: cancelReason });
+      const parsed = controlBody.safeParse(request.body ?? {});
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid run controls' });
+      const { reason, runId } = parsed.data;
+      if (!await runControl(() => executions.cancel(id, reason, runId), reply)) return reply;
+      await trail(session, 'execution.cancelled', id, { reason, runId });
       return reply.code(202).send({ ok: true });
     },
   );

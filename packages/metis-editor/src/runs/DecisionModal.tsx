@@ -32,6 +32,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../builder/inspector/Modal.js';
 import type { ReviewItem } from './review-queue.js';
+import { useI18n } from '../i18n.js';
 
 export function DecisionModal({
   item,
@@ -46,6 +47,7 @@ export function DecisionModal({
   onCancel(): void;
   onConfirm(reason: string): void;
 }) {
+  const { t } = useI18n();
   const [reason, setReason] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const rejecting = decision === 'rejected';
@@ -59,11 +61,11 @@ export function DecisionModal({
   }, []);
 
   return (
-    <Modal title={rejecting ? 'Reject this request' : 'Approve this request'} onClose={onCancel}>
+    <Modal title={t(rejecting ? 'Reject this request' : 'Approve this request')} onClose={onCancel}>
       <div className="decision">
         <p className="decision-what">{item.title}</p>
         <p className="decision-where">
-          in <span className="decision-flow">{item.workflowName}</span>
+          {t('in {workflow}', { workflow: item.workflowName })}
         </p>
 
         {item.fields.length > 0 && (
@@ -79,13 +81,13 @@ export function DecisionModal({
 
         {item.escalated && (
           <p className="decision-flag">
-            Raised again: the first deadline passed without an answer.
+            {t('Raised again: the first deadline passed without an answer.')}
           </p>
         )}
         {item.refused && <p className="decision-flag">{item.refused}</p>}
 
         <label className="decision-reason" htmlFor="decision-reason">
-          {rejecting ? 'Why are you rejecting this?' : 'Note (optional)'}
+          {t(rejecting ? 'Why are you rejecting this?' : 'Note (optional)')}
         </label>
         <textarea
           id="decision-reason"
@@ -93,26 +95,26 @@ export function DecisionModal({
           className="decision-input"
           rows={3}
           value={reason}
-          placeholder={rejecting ? 'This will be recorded against the run' : 'Anything worth recording'}
+          placeholder={t(rejecting ? 'This will be recorded against the run' : 'Anything worth recording')}
           onChange={(event) => setReason(event.target.value)}
         />
 
         <p className="decision-note">
-          Recorded against the run as your decision, with your name and the time.
+          {t('Recorded against the run as your decision, with your name and the time.')}
         </p>
 
         <div className="confirm-actions">
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="button"
             className={`btn ${rejecting ? 'btn-danger' : 'btn-primary'}`}
             disabled={busy || needsReason}
-            title={needsReason ? 'A rejection needs a reason' : undefined}
+            title={needsReason ? t('A rejection needs a reason') : undefined}
             onClick={() => onConfirm(reason.trim())}
           >
-            {busy ? 'Sending' : confirmLabel}
+            {t(busy ? 'Sending' : confirmLabel)}
           </button>
         </div>
       </div>

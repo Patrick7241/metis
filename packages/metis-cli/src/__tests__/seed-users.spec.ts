@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { describe, it, expect } from 'vitest';
-import { assertServableSecret, seedUsers } from '../seed-users.js';
+import { assertServableSecret, resolveLocalAdminSecret, seedUsers } from '../seed-users.js';
 
 /** A secret nobody could guess, for the cases that are not about the secret. */
 const SET = { METIS_ADMIN_SECRET: 's3cr3t' };
@@ -94,6 +94,25 @@ describe('seedUsers', () => {
   it('ignores a half-configured demo user (only one of the two vars)', () => {
     expect(seedUsers({ ...SET, METIS_DEMO_USER: 'lisa' })).toHaveLength(1);
     expect(seedUsers({ ...SET, METIS_DEMO_SECRET: 'p' })).toHaveLength(1);
+  });
+});
+
+describe('resolveLocalAdminSecret', () => {
+  const on = { ...SET, METIS_LOCAL_AUTO_LOGIN: 'true' };
+
+  it('returns the private password only for the explicit numeric loopback opt-in', () => {
+    expect(resolveLocalAdminSecret(on, '127.0.0.1')).toBe(SET.METIS_ADMIN_SECRET);
+    expect(resolveLocalAdminSecret(SET, '127.0.0.1')).toBeUndefined();
+    expect(resolveLocalAdminSecret({ ...on, METIS_LOCAL_AUTO_LOGIN: 'yes' }, '127.0.0.1')).toBeUndefined();
+  });
+
+  it.each(['0.0.0.0', 'localhost', '::1', '192.0.2.10'])('refuses the opt-in for %s', (host) => {
+    expect(() => resolveLocalAdminSecret(on, host)).toThrow(/METIS_HOST=127.0.0.1/);
+  });
+
+  it('cannot be combined with a default secret or insecure demo mode', () => {
+    expect(() => resolveLocalAdminSecret({ ...on, METIS_ADMIN_SECRET: 'metis' }, '127.0.0.1')).toThrow(/private METIS_ADMIN_SECRET/);
+    expect(() => resolveLocalAdminSecret({ ...on, METIS_INSECURE_DEMO: 'true' }, '127.0.0.1')).toThrow(/no METIS_INSECURE_DEMO/);
   });
 });
 

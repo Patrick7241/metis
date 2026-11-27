@@ -19,164 +19,170 @@
  * the gateway, live status streamed over the run-status WebSocket, and
  * the raw Temporal Web UI one click away.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Fragment, useEffect, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { api, type ExecutionSummary, type RunLog } from '../api.js';
+import { statusText, useI18n } from '../i18n.js';
 import { Icon } from '../ui/Icon.js';
 import { RunTimeline } from './RunTimeline.js';
-import { joinRoom, onWorkflowEvent } from '../socket.js';
-
-interface LiveEvent {
-  name: string;
-  executionId?: string;
-  nodeId?: string;
-  timestamp: string;
-}
-
-const TEMPORAL_UI_URL = import.meta.env.VITE_TEMPORAL_UI_URL ?? 'http://localhost:8233';
+import { joinRoom, onWorkflowEvent, type WorkflowLiveEvent } from '../socket.js';
+import { temporalWebUiHref } from './temporal-ui.js';
 
 export function RunsPage() {
   const { workflowId } = useParams();
-  const [runs, setRuns] = useState<ExecutionSummary[]>([]);
-  const [selected, setSelected] = useState<string>();
-  const [logs, setLogs] = useState<RunLog[]>([]);
-  const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
-  // Release for the execution room of whichever run is open. Opening a second
-  // run leaves the first: the old code joined and never left, so a long session
-  // accumulated rooms and every run's events kept arriving forever.
-  const openRoomRef = useRef<(() => void) | undefined>(undefined);
+  return workflowId ? <WorkflowRuns key={workflowId} workflowId={workflowId} /> : null;
+}
 
-  const refreshRuns = useCallback(async () => {
-    if (!workflowId) return;
-    const page = await api.workflowExecutions(workflowId);
-    setRuns(page.items);
-  }, [workflowId]);
+function RunPreview({ workflowId, executionId }: { workflowId: string; executionId: string }) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const [logs, setLogs] = useState<RunLog[]>();
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [live, setLive] = useState<WorkflowLiveEvent[]>([]);
 
-  const openRun = useCallback(async (executionId: string) => {
-    setSelected(executionId);
-    setLiveEvents([]);
-    try {
-      const execution = await api.execution(executionId);
-      setLogs(execution.logs);
-    } catch {
-      setLogs([]);
+  useEffect(() => onWorkflowEvent((event) => {
+    if (event.workflowId === workflowId && event.executionId === executionId) {
+      setLive((events) => [...events.slice(-99), event]);
     }
-    openRoomRef.current?.();
-    openRoomRef.current = joinRoom(`execution:${executionId}`);
-  }, []);
-
-  // Leave the open run's room when the page goes away.
-  useEffect(() => () => openRoomRef.current?.(), []);
+  }), [workflowId, executionId]);
 
   useEffect(() => {
-    refreshRuns().catch(() => setRuns([]));
-    // Join the workflow room so every run of this workflow streams in,
-    // not only a run that has been opened.
-    const leave = workflowId ? joinRoom(`workflow:${workflowId}`) : undefined;
-    const off = onWorkflowEvent((event) => {
-      setLiveEvents((current) => [...current, event as LiveEvent]);
-      if (String(event.name).startsWith('workflow.execution.')) {
-        refreshRuns().catch(() => undefined);
+    let active = true;
+    api.execution(executionId).then((result) => {
+      if (!active) return;
+      if (result.meta.workflowId === workflowId) setLogs(result.logs);
+      else setError(true);
+    }).catch(() => {
+      if (active) setError(true);
+    });
+    return () => { active = false; };
+  }, [workflowId, executionId, attempt]);
+
+  return <section id="workflow-run-preview" className="wf-run-preview" aria-label={t('Run detail')}>
+    <Link className="btn btn-sm" to={`/executions/${encodeURIComponent(executionId)}`} state={{ from: location.pathname + location.search }}>
+      {t('Open the full detail page')}
+    </Link>
+    {error ? <p className="run-error" role="alert">{t('Could not load this run.')}{' '}
+      <button type="button" className="btn btn-sm" onClick={() => { setError(false); setAttempt((value) => value + 1); }}>{t('Retry')}</button>
+    </p> : null}
+    {!error && !logs && <p role="status">{t('Loading the run…')}</p>}
+    {logs?.length === 0 && live.length === 0 && <p>{t('No steps have been recorded.')}</p>}
+    {((logs?.length ?? 0) > 0 || live.length > 0) && <div className="timeline">
+      {logs && <RunTimeline logs={logs} />}
+      {live.map((event, index) => (
+        <div key={`${event.name}-${event.timestamp}-${index}`} className="step live">
+          <strong>{event.nodeId ?? 'run'}</strong> {event.name}{' '}
+          <span className="mono">{event.timestamp}</span>
+        </div>
+      ))}
+    </div>}
+  </section>;
+}
+
+function WorkflowRuns({ workflowId }: { workflowId: string }) {
+  const { locale, t } = useI18n();
+  const temporalUi = temporalWebUiHref();
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('run');
+  const [runs, setRuns] = useState<ExecutionSummary[]>();
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const editHref = `/workflows/${encodeURIComponent(workflowId)}/edit`;
+
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      try {
+        const page = await api.workflowExecutions(workflowId);
+        if (active && current === request) { setRuns(page.items); setError(false); }
+      } catch {
+        if (active && current === request) setError(true);
       }
+    };
+    void refresh();
+    const leave = joinRoom(`workflow:${workflowId}`);
+    const off = onWorkflowEvent((event) => {
+      if (event.workflowId === workflowId && event.name.startsWith('workflow.execution.')) void refresh();
     });
     return () => {
+      active = false;
       off();
-      leave?.();
+      leave();
     };
-  }, [refreshRuns, workflowId]);
-
-  const liveStatus = (executionId: string): string | undefined => {
-    const relevant = liveEvents.filter((event) => event.executionId === executionId);
-    const last = relevant.at(-1);
-    if (!last) return undefined;
-    if (last.name === 'workflow.execution.completed') return 'completed';
-    if (last.name === 'workflow.execution.failed') return 'failed';
-    if (last.name === 'workflow.execution.cancelled') return 'cancelled';
-    return 'running';
-  };
+  }, [workflowId, attempt]);
 
   return (
-    <main className="runs" aria-label="Workflow runs">
+    <main className="runs" aria-label={t('Workflow runs')}>
       <header className="page-hero">
         <div>
-          <h1 className="page-title">Runs</h1>
+          <h1 className="page-title">{t('Runs')}</h1>
           <p className="page-hero-sub">
-            Every run of <span className="mono">{workflowId}</span>, with each step as it
-            happened. Pick a run to see its story.
+            {t('Recent runs for {name}. Select one to preview its steps.', { name: workflowId })}
           </p>
         </div>
-        <Link className="btn" to={`/workflows/${workflowId}/edit`}>
-          <Icon name="pencil" size={14} /> Open in builder
+        <Link className="btn" to={editHref}>
+          <Icon name="pencil" size={14} /> {t('Open in builder')}
         </Link>
       </header>
-      {runs.length === 0 && (
+      {error && <div className="console-notice run-error" role="alert">{t('Could not load run history.')}
+        <button type="button" className="btn btn-sm" onClick={() => { setError(false); setAttempt((value) => value + 1); }}>{t('Retry')}</button>
+      </div>}
+      {!error && !runs && <p role="status">{t('Loading…')}</p>}
+      {!error && runs?.length === 0 && (
         <div className="conn-empty">
           <div className="conn-empty-mark" aria-hidden="true">
             <Icon name="play" size={28} />
           </div>
-          <h2>No runs yet</h2>
-          <p>Press Run in the builder and the run lands here, step by step.</p>
-          <Link className="btn btn-primary" to={`/workflows/${workflowId}/edit`}>
-            Open the builder
+          <h2>{t('No runs yet')}</h2>
+          <p>{t('When this workflow runs, its recorded steps will appear here.')}</p>
+          <Link className="btn btn-primary" to={editHref}>
+            {t('Open the builder')}
           </Link>
         </div>
       )}
-      {runs.map((run) => {
-        const status = liveStatus(run.executionId) ?? run.status;
+      {runs?.map((run) => {
+        const { status } = run;
+        const open = selected === run.executionId;
         return (
-          <button
-            type="button"
-            key={run.executionId}
-            className={`run-row${selected === run.executionId ? ' selected' : ''}`}
-            data-status={status}
-            onClick={() => {
-              openRun(run.executionId).catch(() => undefined);
-            }}
-          >
-            <span className={`run-dot status-${status}`} />
-            <span className="rid">{run.executionId}</span>
-            {run.degraded ? (
-              <span
-                className="mini-degraded"
-                role="img"
-                aria-label="One step ran on this computer instead of the cloud"
-                title="One step ran on this computer instead of the cloud"
-              >
-                <Icon name="cloud-off" size={14} />
-              </span>
-            ) : (
-              <span className="mini-slot" />
-            )}
-            <span className="when">{run.startTime}</span>
-            <span className={`run-status ${status}`}>{status.toUpperCase()}</span>
-          </button>
+          <Fragment key={run.executionId}>
+            <button
+              type="button"
+              className={`run-row${open ? ' selected' : ''}`}
+              data-status={status}
+              aria-expanded={open}
+              aria-controls={open ? 'workflow-run-preview' : undefined}
+              onClick={() => setParams(open ? {} : { run: run.executionId }, { replace: true })}
+            >
+              <span className={`run-dot status-${status}`} />
+              <span className="rid">{run.executionId}</span>
+              {run.degraded ? (
+                <span
+                  className="mini-degraded"
+                  role="img"
+                  aria-label={t('One step ran on this computer instead of the cloud')}
+                  title={t('One step ran on this computer instead of the cloud')}
+                >
+                  <Icon name="cloud-off" size={14} />
+                </span>
+              ) : (
+                <span className="mini-slot" />
+              )}
+              <span className="when">{run.startTime && new Date(run.startTime).toLocaleString(locale)}</span>
+              <span className={`run-status ${status}`}>{statusText(status, t).toUpperCase()}</span>
+            </button>
+            {open && <RunPreview workflowId={workflowId} executionId={run.executionId} />}
+          </Fragment>
         );
       })}
 
-      {selected && (
-        <section className="timeline" aria-label="Run detail">
-          <RunTimeline logs={logs} />
-          {liveEvents
-            .filter((event) => event.executionId === selected)
-            .map((event, index) => (
-              <div key={`live-${index}`} className="step live">
-                <strong>{event.nodeId ?? 'run'}</strong> {event.name}{' '}
-                <span className="mono">{event.timestamp}</span>
-              </div>
-            ))}
-          <p>
-            <Link className="btn btn-sm" to={`/executions/${selected}`}>
-              Open the full detail page
-            </Link>
-          </p>
-        </section>
-      )}
-
-      <p className="temporal-row">
-        <a className="temporal-link" href={TEMPORAL_UI_URL} target="_blank" rel="noreferrer">
-          Open the raw Temporal view
+      {temporalUi && <p className="temporal-row">
+        <a className="temporal-link" href={temporalUi} target="_blank" rel="noreferrer">
+          {t('Open the raw Temporal view')}
         </a>
-      </p>
+      </p>}
     </main>
   );
 }

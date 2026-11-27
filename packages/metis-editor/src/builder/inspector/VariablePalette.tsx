@@ -22,6 +22,7 @@
  * field being filled - the classic insert-into-last-field pattern.
  */
 import type { UpstreamSource } from './upstream-variables.js';
+import { useI18n } from '../../i18n.js';
 
 export function VariablePalette({
   sources,
@@ -30,9 +31,10 @@ export function VariablePalette({
   sources: UpstreamSource[];
   onInsert(reference: string): void;
 }) {
+  const { t } = useI18n();
   if (sources.length === 0) {
     return (
-      <p className="io-empty">Connect a step into this one and its data will appear here to use.</p>
+      <p className="io-empty">{t('Connect a step into this one and its data will appear here to use.')}</p>
     );
   }
   return (
@@ -46,15 +48,15 @@ export function VariablePalette({
                 key={variable.reference}
                 type="button"
                 className={`ref-chip cat-${source.category}`}
-                title={`Insert ${variable.reference}`}
-                aria-label={`Insert ${source.label} ${variable.key}`}
+                title={t('Insert {reference}', { reference: variable.reference })}
+                aria-label={t('Insert {step} {field}', { step: source.label, field: variable.key })}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onInsert(variable.reference)}
               >
                 <span className="ref-name">{variable.key}</span>
                 {variable.type && <span className="ref-type">{variable.type}</span>}
                 <span className="ref-copy" aria-hidden="true">
-                  Use
+                  {t('Use')}
                 </span>
               </button>
             ))}

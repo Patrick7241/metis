@@ -27,12 +27,14 @@
 import { useEffect } from 'react';
 import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
+import { useI18n } from '../i18n.js';
 import { hasInput, nodeIcon, outputPorts } from './node-visual.js';
 
 export interface MetisNodeData extends Record<string, unknown> {
   nodeType: string;
   category: string;
   label: string;
+  typeLabel?: string;
   config?: Record<string, unknown>;
   runStatus?: 'running' | 'completed' | 'failed' | 'orphaned';
   runBadge?: string;
@@ -48,6 +50,7 @@ export interface MetisNodeData extends Record<string, unknown> {
  *  degraded ("Ran here instead"). Hidden below ~0.6 zoom - at that height
  *  the workflow's shape matters, not per-step routing. */
 function CloudChip({ mode, degraded }: { mode?: 'cloud' | 'auto'; degraded?: { why?: string } }) {
+  const { t } = useI18n();
   const zoom = useStore((state) => state.transform[2]);
   if (zoom < 0.6) return null;
   if (degraded) {
@@ -55,7 +58,7 @@ function CloudChip({ mode, degraded }: { mode?: 'cloud' | 'auto'; degraded?: { w
     // what to change, which the network story sends the wrong way. The network
     // story stays the fallback because for a transport failure it is exactly
     // true, and a run from before the reason was carried has nothing else.
-    const label = degraded.why ?? "The cloud wasn't reachable; this step ran on this computer";
+    const label = degraded.why ?? t("The cloud wasn't reachable; this step ran on this computer");
     return (
       <span className="cloud-chip degraded" role="img" aria-label={label} title={label}>
         <Icon name="cloud-off" size={15} />
@@ -63,7 +66,7 @@ function CloudChip({ mode, degraded }: { mode?: 'cloud' | 'auto'; degraded?: { w
     );
   }
   if (!mode) return null;
-  const label = mode === 'cloud' ? 'Runs in the cloud' : 'Runs in the cloud for big data';
+  const label = t(mode === 'cloud' ? 'Runs in the cloud' : 'Runs in the cloud for big data');
   return (
     <span className={`cloud-chip${mode === 'auto' ? ' auto' : ''}`} role="img" aria-label={label} title={label}>
       <Icon name="cloud" size={15} fill={mode === 'cloud'} />
@@ -73,15 +76,17 @@ function CloudChip({ mode, degraded }: { mode?: 'cloud' | 'auto'; degraded?: { w
 
 /** "Ran here instead", beside the step name; hides with the chip when zoomed out. */
 function DegradedBadge() {
+  const { t } = useI18n();
   const zoom = useStore((state) => state.transform[2]);
   if (zoom < 0.6) return null;
-  return <span className="fnode-badge b-degraded">Ran here instead</span>;
+  return <span className="fnode-badge b-degraded">{t('Ran here instead')}</span>;
 }
 
-const CATEGORIES = new Set(['trigger', 'logic', 'transform', 'integration']);
+const CATEGORY_LABELS = { trigger: 'Triggers', logic: 'Logic', transform: 'Transform', integration: 'Integration' } as const;
 
 function StateIcon({ status }: { status: MetisNodeData['runStatus'] }) {
-  if (status === 'running') return <span className="fnode-spin" aria-label="running" />;
+  const { t } = useI18n();
+  if (status === 'running') return <span className="fnode-spin" aria-label={t('running')} />;
   if (status === 'completed') return <Icon name="check" size={15} />;
   if (status === 'failed') return <Icon name="x" size={15} />;
   if (status === 'orphaned') return <Icon name="minus" size={15} />;
@@ -89,10 +94,12 @@ function StateIcon({ status }: { status: MetisNodeData['runStatus'] }) {
 }
 
 export function MetisNode(props: NodeProps) {
+  const { t } = useI18n();
   const data = props.data as MetisNodeData;
-  const category = CATEGORIES.has(data.category) ? data.category : 'integration';
+  const category = Object.hasOwn(CATEGORY_LABELS, data.category) ? data.category as keyof typeof CATEGORY_LABELS : 'integration';
   const state = data.runStatus;
-  const ports = outputPorts(data.nodeType, data.config);
+  const subtitle = data.typeLabel === data.label ? t(CATEGORY_LABELS[category]) : data.typeLabel ?? data.nodeType;
+  const ports = outputPorts(data.nodeType, data.config, t);
   // A switch's branch handles are config-driven: when the set changes, React
   // Flow has cached the old handle bounds and must remeasure or the edges float.
   const portSignature = ports.map((port) => port.id ?? 'out').join(',');
@@ -116,7 +123,7 @@ export function MetisNode(props: NodeProps) {
             {data.runBadge && <span className="fnode-badge">{data.runBadge}</span>}
             {data.runDegraded && <DegradedBadge />}
           </div>
-          <div className="fnode-sub">{data.nodeType}</div>
+          <div className="fnode-sub" title={data.nodeType}>{subtitle}</div>
         </div>
         <CloudChip mode={data.cloudMode} degraded={data.runDegraded} />
         {state && (
@@ -150,8 +157,8 @@ export function MetisNode(props: NodeProps) {
         <button
           type="button"
           className="fnode-plus nodrag"
-          aria-label="Add a step after this one"
-          title="Add step"
+          aria-label={t('Add a step after this one')}
+          title={t('Add step')}
           onClick={(event) => {
             event.stopPropagation();
             data.onAddAfter?.(props.id);

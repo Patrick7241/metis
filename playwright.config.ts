@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { defineConfig } from '@playwright/test';
+import { englishStorageState } from './packages/metis-editor/e2e/test-locale.js';
 
 export default defineConfig({
   testDir: './packages/metis-editor/e2e',
@@ -22,6 +23,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     viewport: { width: 1440, height: 900 },
+    storageState: englishStorageState,
   },
   expect: {
     toHaveScreenshot: {

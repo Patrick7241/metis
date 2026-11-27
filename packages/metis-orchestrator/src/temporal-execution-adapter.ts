@@ -21,15 +21,29 @@
  * the engine's cooperative helixCancelSignal, mirroring the origin,
  * so runs finalise their own state as cancelled.
  */
-import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import type {
-  ApiRunResult,
-  ExecutionPort,
-  ExecutionStatusValue,
-  StartExecutionRequest,
-  TemporalExecutionSummary,
+import {
+  ApplicationFailure, Client, Connection, WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError,
+  type WorkflowExecutionDescription,
+  WorkflowUpdateFailedError, WorkflowUpdateRPCTimeoutOrCancelledError,
+} from '@temporalio/client';
+import {
+  isMetisWorkflowType,
+  MetisRunTargetError,
+  type ApiRunResult,
+  type ExecutionPort,
+  type ExecutionStatusValue,
+  type NativeGreetingReplyResult,
+  type NativeRunAction,
+  type NativeRunActionResult,
+  type NativeRunTrace,
+  type NativePendingActivity,
+  type StartExecutionRequest,
+  type TemporalExecutionSummary,
 } from '@mindlynx/metis-ports';
+import { isNativeGreeting, localizeGreetingSteps, readNativeGreeting } from './native-greeting.js';
+import { projectNativeRunSteps, readModelLifecycleStep, readNativeRunHistory } from './native-run-trace.js';
 import { SelfHealing } from './self-heal.js';
+import { readVisibilityPage } from './temporal-visibility.js';
 
 export interface TemporalAdapterOptions {
   address?: string;
@@ -49,21 +63,63 @@ const STATUS_MAP: Record<string, ExecutionStatusValue> = {
   TIMED_OUT: 'failed',
 };
 
+function visibilityStatus(status: string): TemporalExecutionSummary['status'] {
+  if (status === 'CONTINUED_AS_NEW') return 'continued_as_new';
+  if (status === 'TIMED_OUT') return 'timed_out';
+  return STATUS_MAP[status] ?? 'running';
+}
+
+function nativeRunInfo(description: WorkflowExecutionDescription): NonNullable<NativeRunTrace['info']> {
+  const raw = description.raw?.pendingActivities ?? [];
+  const states = ['unknown', 'scheduled', 'started', 'cancel_requested'] as const;
+  const { parentExecution } = description;
+  const parent = parentExecution?.workflowId && parentExecution.runId
+    ? { workflowId: parentExecution.workflowId, runId: parentExecution.runId }
+    : undefined;
+  return {
+    taskQueue: description.taskQueue,
+    startTime: description.startTime?.toISOString(),
+    closeTime: description.closeTime?.toISOString(),
+    historyLength: description.historyLength,
+    parent,
+    pendingActivityCount: raw.length,
+    // This is metadata only. Heartbeat details and failures can contain
+    // inputs, credentials or other data that the native projection omits.
+    pendingActivities: raw.slice(0, 30).map((activity, index): NativePendingActivity => ({
+      id: activity.activityId ?? String(index + 1),
+      type: activity.activityType?.name ?? '',
+      state: states[Number(activity.state)] ?? 'unknown',
+      attempt: activity.attempt ?? undefined,
+      maximumAttempts: activity.maximumAttempts ?? undefined,
+    })),
+  };
+}
+
+async function verifyMetisTarget(handle: ReturnType<Client['workflow']['getHandle']>, runId: string, needsRunning: boolean) {
+  const description = await handle.describe().catch((error: unknown) => {
+    if (error instanceof WorkflowNotFoundError) throw new MetisRunTargetError('not_found');
+    throw error;
+  });
+  if (description.runId !== runId || !isMetisWorkflowType(description.type)) throw new MetisRunTargetError('not_found');
+  if (needsRunning && description.status.name !== 'RUNNING') throw new MetisRunTargetError('not_running');
+  return description;
+}
+
 export class TemporalExecutionAdapter implements ExecutionPort {
   private readonly holder: SelfHealing<Client>;
   private readonly taskQueue: string;
-  private readonly namespace: string;
+  readonly namespace: string;
 
   constructor(options: TemporalAdapterOptions = {}) {
     this.taskQueue = options.taskQueue ?? 'metis-workflow-tasks';
-    this.namespace = options.namespace ?? 'default';
+    this.namespace = options.client?.workflow.options?.namespace ?? options.namespace ?? 'default';
     this.holder = new SelfHealing<Client>(
       async () => {
         if (options.client) return options.client;
         const connection = await Connection.connect({
           address: options.address ?? 'localhost:7233',
         });
-        return new Client({ connection, namespace: options.namespace ?? 'default' });
+        return new Client({ connection, namespace: this.namespace });
       },
       // Only what this builder opened. An injected client belongs to the caller
       // (tests, the collapsed runtime) and closing it would take their channel
@@ -150,7 +206,7 @@ export class TemporalExecutionAdapter implements ExecutionPort {
           workflowId: execution.workflowId,
           runId: execution.runId,
           type: execution.type,
-          status: STATUS_MAP[execution.status.name] ?? 'running',
+          status: visibilityStatus(execution.status.name),
           startTime: execution.startTime?.toISOString(),
           closeTime: execution.closeTime?.toISOString(),
           historyLength: execution.historyLength,
@@ -159,6 +215,94 @@ export class TemporalExecutionAdapter implements ExecutionPort {
         if (out.length >= limit) break;
       }
       return out;
+    });
+  }
+
+  listPage(options: Parameters<NonNullable<ExecutionPort['listPage']>>[0]) {
+    return this.holder.withSelfHeal((client) => readVisibilityPage(client, this.namespace, options));
+  }
+
+  async nativeRunTrace(workflowId: string, runId: string): Promise<NativeRunTrace | undefined> {
+    return this.holder.withSelfHeal(async (client) => {
+      const handle = client.workflow.getHandle(workflowId, runId);
+      const snapshot = await client.connection.withDeadline(Date.now() + 8000, async () => {
+        const description = await handle.describe();
+        if (description.runId !== runId || isMetisWorkflowType(description.type)) return undefined;
+        const history = await readNativeRunHistory(client, this.namespace, workflowId, runId);
+        return { description, history };
+      }).catch((error: unknown) => {
+        if (error instanceof WorkflowNotFoundError) return undefined;
+        throw error;
+      });
+      if (!snapshot) return undefined;
+
+      const { description, history } = snapshot;
+      const status = description.status.name;
+      const info = nativeRunInfo(description);
+      const closed = description.closeTime !== undefined;
+      const { steps, truncated } = projectNativeRunSteps(history.events, closed);
+      const partial = history.truncated || truncated;
+      if (isNativeGreeting(description)) {
+        const greeting = await client.connection.withDeadline(Date.now() + 2000, () => readNativeGreeting(
+          description, () => handle.query('status'), () => client.workflow.getHandle(workflowId, runId, { followRuns: false }).result(),
+        )).catch(() => undefined);
+        return {
+          workflowId, runId, workflowType: description.type, status, steps: localizeGreetingSteps(steps, greeting),
+          truncated: partial, greeting: greeting ?? null, info,
+        };
+      }
+      if (!partial) {
+        const businessStep = await client.connection.withDeadline(
+          Date.now() + 1500,
+          () => readModelLifecycleStep(description, () => handle.query('status')),
+        ).catch(() => undefined);
+        if (businessStep) steps.push(businessStep);
+      }
+      return { workflowId, runId, workflowType: description.type, status, steps, truncated: partial, info };
+    });
+  }
+
+  async replyToNativeGreeting(workflowId: string, runId: string, reply: string): Promise<NativeGreetingReplyResult> {
+    return this.holder.withSelfHeal(async (client) => {
+      const handle = client.workflow.getHandle(workflowId, runId);
+      try {
+        return await client.connection.withDeadline(Date.now() + 8000, async () => {
+          const description = await handle.describe();
+          if (description.runId !== runId || !isNativeGreeting(description)) return 'not_found';
+          if (description.status.name !== 'RUNNING') return 'not_waiting';
+          await handle.executeUpdate('submit_reply', { args: [reply] });
+          return 'submitted';
+        });
+      } catch (error) {
+        if (error instanceof WorkflowNotFoundError) return 'not_found';
+        if (error instanceof WorkflowUpdateRPCTimeoutOrCancelledError) return 'not_confirmed';
+        if (error instanceof WorkflowUpdateFailedError && error.cause instanceof ApplicationFailure
+          && error.cause.type === 'NotWaiting') return 'not_waiting';
+        throw error;
+      }
+    });
+  }
+
+  async nativeRunAction(
+    action: NativeRunAction, workflowId: string, runId: string, reason?: string,
+  ): Promise<NativeRunActionResult> {
+    return this.holder.withSelfHeal(async (client) => {
+      const handle = client.workflow.getHandle(workflowId, runId);
+      try {
+        return await client.connection.withDeadline(Date.now() + 8000, async () => {
+          const description = await handle.describe();
+          if (description.runId !== runId || isMetisWorkflowType(description.type)) return 'not_found';
+          if (description.status.name !== 'RUNNING') return 'not_running';
+          if (action === 'cancel') await handle.cancel();
+          else await handle.terminate(reason ?? 'terminated via Metis');
+          return 'accepted';
+        });
+      } catch (error) {
+        // A run can close between describe and the stop request. Do not retry
+        // against a different run, even if the same workflow ID is now open.
+        if (error instanceof WorkflowNotFoundError) return 'not_found';
+        throw error;
+      }
     });
   }
 
@@ -172,10 +316,11 @@ export class TemporalExecutionAdapter implements ExecutionPort {
     });
   }
 
-  async cancel(executionId: string, reason?: string): Promise<void> {
-    await this.signal(executionId, 'helixCancelSignal', {
-      cancelledBy: 'api',
-      reason: reason ?? 'cancelled via the control plane',
+  async cancel(executionId: string, reason?: string, runId?: string): Promise<void> {
+    await this.holder.withSelfHeal(async (client) => {
+      const handle = client.workflow.getHandle(executionId, runId);
+      if (runId) await verifyMetisTarget(handle, runId, true);
+      await handle.signal('helixCancelSignal', { cancelledBy: 'api', reason: reason ?? 'cancelled via the control plane' });
     });
   }
 
@@ -187,16 +332,19 @@ export class TemporalExecutionAdapter implements ExecutionPort {
   }
 
   /** Hard stop: Temporal terminate (the workflow gets no say - use for stuck runs). */
-  async terminate(executionId: string, reason?: string): Promise<void> {
+  async terminate(executionId: string, reason?: string, runId?: string): Promise<void> {
     await this.holder.withSelfHeal(async (client) => {
-      await client.workflow.getHandle(executionId).terminate(reason ?? 'terminated via mission control');
+      const handle = client.workflow.getHandle(executionId, runId);
+      if (runId) await verifyMetisTarget(handle, runId, true);
+      await handle.terminate(reason ?? 'terminated via mission control');
     });
   }
 
   /** Reset to the first workflow task via raw gRPC (no high-level helper exists). */
-  async reset(executionId: string, reason?: string): Promise<{ runId: string }> {
+  async reset(executionId: string, reason?: string, runId?: string): Promise<{ runId: string }> {
     return this.holder.withSelfHeal(async (client) => {
-      const description = await client.workflow.getHandle(executionId).describe();
+      const handle = client.workflow.getHandle(executionId, runId);
+      const description = runId ? await verifyMetisTarget(handle, runId, false) : await handle.describe();
       // protobufjs typings: the request wants a Long for the event id and the
       // service method is dual-overloaded; runtime accepts plain numbers.
       const response = (await client.workflowService.resetWorkflowExecution({
@@ -215,7 +363,7 @@ export class TemporalExecutionAdapter implements ExecutionPort {
   async countByStatus(): Promise<Record<string, number>> {
     return this.holder.withSelfHeal(async (client) => {
       const namespace = this.namespace;
-      const statuses = ['Running', 'Completed', 'Failed', 'Canceled', 'Terminated', 'TimedOut'];
+      const statuses = ['Running', 'Completed', 'Failed', 'Canceled', 'Terminated', 'TimedOut', 'ContinuedAsNew'];
       const counts: Record<string, number> = {};
       await Promise.all(
         statuses.map(async (status) => {

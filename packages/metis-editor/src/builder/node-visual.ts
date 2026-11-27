@@ -20,6 +20,7 @@
  * builder canvas nodes, so a step looks the same wherever it appears.
  */
 import type { CatalogueEntry } from '../api.js';
+import type { Translate } from '../i18n.js';
 import type { IconName } from '../ui/Icon.js';
 
 const OPEN_CATEGORIES = new Set(['trigger', 'logic', 'transform', 'integration']);
@@ -95,7 +96,7 @@ function spread(count: number): string[] {
   return Array.from({ length: count }, (_, i) => `${Math.round(((i + 1) / (count + 1)) * 100)}%`);
 }
 
-export function outputPorts(nodeType: string, config?: Record<string, unknown>): OutputPort[] {
+export function outputPorts(nodeType: string, config?: Record<string, unknown>, t: Translate = (message) => message): OutputPort[] {
   const type = nodeType.toLowerCase();
   // Stop and Error is terminal: the run halts here, so there is nothing to
   // wire onwards and no output handle to offer.
@@ -106,44 +107,44 @@ export function outputPorts(nodeType: string, config?: Record<string, unknown>):
       .filter((option) => option?.id)
       .map((option) => ({ id: `source-${option.id}`, label: option.name || String(option.id) }));
     // The fall-through branch is always present (the engine's source-default).
-    branches.push({ id: 'source-default', label: 'Otherwise' });
+    branches.push({ id: 'source-default', label: t('Otherwise') });
     const tops = spread(branches.length);
     return branches.map((branch, index) => ({ ...branch, top: tops[index] ?? '50%' }));
   }
   if (type === 'logic') {
     return [
-      { id: 'true', label: 'Yes', top: '32%' },
-      { id: 'false', label: 'No', top: '68%' },
+      { id: 'true', label: t('Yes'), top: '32%' },
+      { id: 'false', label: t('No'), top: '68%' },
     ];
   }
   if (type === 'approval') {
     // The engine routes an approval by these handle ids. Nothing runs below
     // an undecided gate, so an unwired Rejected handle simply ends that path.
     return [
-      { id: 'approved', label: 'Approved', top: '32%' },
-      { id: 'rejected', label: 'Rejected', top: '68%' },
+      { id: 'approved', label: t('Approved'), top: '32%' },
+      { id: 'rejected', label: t('Rejected'), top: '68%' },
     ];
   }
   if (type === 'loop') {
     // The engine iterates the 'each' subgraph as a child workflow per batch
     // and continues down 'done' with the collected results.
     return [
-      { id: 'each', label: 'Each item', top: '32%' },
-      { id: 'done', label: 'Done', top: '68%' },
+      { id: 'each', label: t('Each item'), top: '32%' },
+      { id: 'done', label: t('Done'), top: '68%' },
     ];
   }
   if (type === 'filter') {
     return [
-      { id: 'kept', label: 'Kept', top: '32%' },
-      { id: 'discarded', label: 'Discarded', top: '68%' },
+      { id: 'kept', label: t('Kept'), top: '32%' },
+      { id: 'discarded', label: t('Discarded'), top: '68%' },
     ];
   }
   if (type === 'comparedatasets') {
     return [
-      { id: 'aOnly', label: 'In A only', top: '20%' },
-      { id: 'same', label: 'Same', top: '40%' },
-      { id: 'different', label: 'Different', top: '60%' },
-      { id: 'bOnly', label: 'In B only', top: '80%' },
+      { id: 'aOnly', label: t('In A only'), top: '20%' },
+      { id: 'same', label: t('Same'), top: '40%' },
+      { id: 'different', label: t('Different'), top: '60%' },
+      { id: 'bOnly', label: t('In B only'), top: '80%' },
     ];
   }
   return [{ top: '50%' }];

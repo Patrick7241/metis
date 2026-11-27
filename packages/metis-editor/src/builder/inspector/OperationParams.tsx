@@ -25,6 +25,7 @@
 import { useEffect, useState } from 'react';
 import { type ConnectorDef, type WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
+import { useI18n } from '../../i18n.js';
 import { loadConnectors } from './connectors-cache.js';
 import { CodeEditor } from './CodeEditor.js';
 import { paramsFromFields, type Field } from './operation-params.js';
@@ -42,6 +43,7 @@ export function OperationParams({
   node: WorkflowNode;
   connectorType: string;
 }) {
+  const { t } = useI18n();
   const flow = useFlow();
   const [connectors, setConnectors] = useState<ConnectorDef[]>([]);
   const [fields, setFields] = useState<Field[]>([]);
@@ -124,7 +126,7 @@ export function OperationParams({
   const addExtra = () => commit([...fields, { key: '', value: '', kind: 'extra' }]);
 
   if (!operationName) {
-    return <p className="help">Choose an operation to set its parameters.</p>;
+    return <p className="help">{t('Choose an operation to set its parameters.')}</p>;
   }
 
   const extras = fields.map((field, index) => ({ field, index })).filter((f) => f.field.kind === 'extra');
@@ -176,7 +178,7 @@ export function OperationParams({
 
       <div className="op-extra">
         <span className="op-extra-label">
-          {fixed.length > 0 ? 'More parameters (query or body)' : 'Parameters (query or body)'}
+          {t(fixed.length > 0 ? 'More parameters (query or body)' : 'Parameters (query or body)')}
         </span>
         <div className="kv-editor">
           {extras.map(({ field, index }) => (
@@ -184,19 +186,19 @@ export function OperationParams({
               <input
                 className="kv-key"
                 value={field.key}
-                placeholder="key"
+                placeholder={t('key')}
                 onChange={(event) => updateField(index, { key: event.target.value })}
               />
               <input
                 className="kv-val"
                 value={field.value}
-                placeholder="value"
+                placeholder={t('value')}
                 onChange={(event) => updateField(index, { value: event.target.value })}
               />
               <button
                 type="button"
                 className="btn btn-sm kv-remove"
-                aria-label={`Remove ${field.key || 'parameter'}`}
+                aria-label={t('Remove {name}', { name: field.key || t('parameter') })}
                 onClick={() => removeField(index)}
               >
                 ×
@@ -204,7 +206,7 @@ export function OperationParams({
             </div>
           ))}
           <button type="button" className="btn btn-sm" onClick={addExtra}>
-            Add parameter
+            {t('Add parameter')}
           </button>
         </div>
       </div>

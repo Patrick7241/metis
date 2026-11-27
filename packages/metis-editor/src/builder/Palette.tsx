@@ -29,6 +29,8 @@ import type { CatalogueEntry } from '../api.js';
 import { useFlow } from '../flow-store.js';
 import { ensureUplift, useUplift } from '../uplift-store.js';
 import { Icon } from '../ui/Icon.js';
+import { useI18n, type Locale, type Message, type Translate } from '../i18n.js';
+import { catalogueCopy } from './node-copy.js';
 import { defaultsFor } from './inspector/schema.js';
 import { nodeIcon } from './node-visual.js';
 import { addableEntries } from './palette-entries.js';
@@ -71,7 +73,7 @@ const GROUP_ORDER = [
   'api',
   'other',
 ];
-const GROUP_TITLES: Record<string, string> = {
+const GROUP_TITLES: Partial<Record<string, Message>> = {
   trigger: 'Triggers',
   logic: 'Logic',
   transform: 'Transform',
@@ -103,17 +105,21 @@ function groupKeyOf(entry: CatalogueEntry): string {
 }
 
 /** Relevance of an entry to a search query (0 = no match); higher ranks first. */
-function scoreEntry(entry: CatalogueEntry, query: string): number {
+function scoreEntry(entry: CatalogueEntry, query: string, locale: Locale, t: Translate): number {
   const q = query.toLowerCase().trim();
   if (q === '') return 0;
-  const label = String(entry.palette?.label ?? entry.type).toLowerCase();
-  if (label === q) return 100;
-  if (label.startsWith(q)) return 85;
-  if (label.includes(q)) return 65;
+  const copy = catalogueCopy(entry.type, entry, locale);
+  const labels = [String(entry.palette?.label ?? entry.type).toLowerCase(), copy.name.toLowerCase()];
+  if (labels.includes(q)) return 100;
+  if (labels.some((label) => label.startsWith(q))) return 85;
+  if (labels.some((label) => label.includes(q))) return 65;
   const keywords = entry.keywords ?? [];
   if (keywords.includes(q)) return 55;
   if (keywords.some((keyword) => keyword.includes(q))) return 40;
   if (String(entry.group ?? '').replace(/-/g, ' ').includes(q)) return 30;
+  const group = GROUP_TITLES[groupKeyOf(entry)];
+  if (group && locale !== 'en' && t(group).includes(q)) return 30;
+  if (copy.summary.toLowerCase().includes(q)) return 15;
   if (String(entry.palette?.description ?? '').toLowerCase().includes(q)) return 15;
   if (entry.type.toLowerCase().includes(q)) return 10;
   return 0;
@@ -130,6 +136,7 @@ export function Palette({
   onClose: () => void;
   fromNodeId?: string;
 }) {
+  const { locale, t } = useI18n();
   const flow = useFlow();
   const { screenToFlowPosition, setCenter, getZoom } = useReactFlow();
   const [query, setQuery] = useState('');
@@ -165,11 +172,11 @@ export function Palette({
   const ranked = useMemo(() => {
     if (!searching) return [];
     return ready
-      .map((entry) => ({ entry, score: scoreEntry(entry, query) }))
+      .map((entry) => ({ entry, score: scoreEntry(entry, query, locale, t) }))
       .filter((hit) => hit.score > 0)
       .sort((a, b) => b.score - a.score || a.entry.type.localeCompare(b.entry.type))
       .map((hit) => hit.entry);
-  }, [ready, query, searching]);
+  }, [ready, query, searching, locale, t]);
 
   // Featured "suggested" steps: nudge an empty canvas to a trigger, else follow
   // from the step this one is being added after.
@@ -214,7 +221,7 @@ export function Palette({
     }
     return GROUP_ORDER.filter((key) => byGroup.has(key)).map((key) => ({
       key,
-      title: GROUP_TITLES[key] ?? key,
+      title: GROUP_TITLES[key],
       entries: byGroup.get(key)!,
     }));
   }, [ready]);
@@ -269,6 +276,7 @@ export function Palette({
   };
 
   const renderItem = (entry: CatalogueEntry, keyPrefix = '') => {
+    const copy = catalogueCopy(entry.type, entry, locale);
     // Lite-with-uplift: a 'both' entry with a capability gets the quiet cloud
     // glyph and a reveal row. The card still always adds the LOCAL step - the
     // reveal is a sibling, never inside the button (link-in-button is invalid
@@ -283,7 +291,7 @@ export function Palette({
         key={upliftable ? undefined : keyPrefix + entry.type}
         type="button"
         className="lib-item"
-        aria-label={String(entry.palette?.label ?? entry.type)}
+        aria-label={copy.name}
         onClick={() => add(entry)}
       >
         <span className={`chain-chip cat-${entry.category}`}>
@@ -291,18 +299,18 @@ export function Palette({
         </span>
         <span className="lib-info">
           <span className="lib-name">
-            {String(entry.palette?.label ?? entry.type)}
+            {copy.name}
             {upliftable && (
               <span
                 className="up-glyph"
                 role="img"
-                aria-label={entitled ? 'Cloud connected' : 'Full version available in the cloud'}
+                aria-label={t(entitled ? 'Cloud connected' : 'Full version available in the cloud')}
               >
                 <Icon name="cloud" size={14} fill={Boolean(entitled)} />
               </span>
             )}
           </span>
-          <span className="lib-desc">{String(entry.palette?.description ?? '')}</span>
+          <span className="lib-desc" title={copy.summary}>{copy.summary}</span>
         </span>
       </button>
     );
@@ -316,7 +324,7 @@ export function Palette({
               {entitled ? (
                 <>
                   <span className="up-connected">
-                    <Icon name="check" size={12} /> Cloud: connected
+                    <Icon name="check" size={12} /> {t('Cloud: connected')}
                   </span>{' '}
                   {'\u2014'} {offer?.entitledHint ?? 'choose where this step runs in its settings.'}
                 </>
@@ -327,11 +335,11 @@ export function Palette({
                       every other one: a webhook's local limit is reach, not
                       size. The fallbacks are the sentences that used to be
                       here, so a manifest without the fields is unchanged. */}
-                  {offer?.local ?? 'Works here with smaller data.'} <b>Full version in the cloud</b>{' '}
+                  {offer?.local ?? 'Works here with smaller data.'} <b>{t('Full version in the cloud')}</b>{' '}
                   {offer?.message ?? offer?.description ?? 'does more.'}
                   <br />
                   <Link className="up-link" to={`/account#${entry.entitlement}`}>
-                    See what full adds {'→'}
+                    {t('See what full adds')} {'→'}
                   </Link>
                 </>
               )}
@@ -343,23 +351,24 @@ export function Palette({
   };
 
   return (
-    <div className="library" role="dialog" aria-label="Add a step">
+    <div className="library" role="dialog" aria-label={t('Add a step')}>
       <header className="lib-head">
-        <h2>{fromNodeId ? 'Add the next step' : 'Add a step'}</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>
+        <h2>{t(fromNodeId ? 'Add the next step' : 'Add a step')}</h2>
+        <button type="button" className="btn btn-ghost btn-icon" aria-label={t('Close')} onClick={onClose}>
           <Icon name="x" size={16} />
         </button>
       </header>
       <input
         className="search"
-        placeholder="Find a step: email, webhook, code"
-        aria-label="Find a step"
+        autoFocus
+        placeholder={t('Find a step: email, webhook, code')}
+        aria-label={t('Find a step')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
       <div className="lib-body">
         {searching && ranked.length === 0 && (
-          <p className="lib-empty">No steps match &ldquo;{query.trim()}&rdquo;.</p>
+          <p className="lib-empty">{t('No steps match “{query}”.', { query: query.trim() })}</p>
         )}
         {searching && ranked.length > 0 && (
           <div className="lib-group">{ranked.map((entry) => renderItem(entry, "search"))}</div>
@@ -367,7 +376,7 @@ export function Palette({
         {!searching && suggested.length > 0 && (
           <div className="lib-group lib-suggested">
             <h3 className="group-label">
-              <Icon name="bolt" size={13} /> {suggestedTitle(fromCategory, hasNodes)}
+              <Icon name="bolt" size={13} /> {t(suggestedTitle(fromCategory, hasNodes))}
             </h3>
             {suggested.map((entry) => renderItem(entry, 'sug'))}
           </div>
@@ -379,39 +388,39 @@ export function Palette({
                 <div className="lib-group" key={group.key}>
                   <h3 className="group-label">
                     <span className={`cat-dot dot-${group.entries[0]?.category ?? 'integration'}`} />{' '}
-                    {group.title}
+                    {group.title ? t(group.title) : group.key}
                   </h3>
                   {group.entries.map((entry) => renderItem(entry, group.key))}
                 </div>
               ) : (
                 <details className="lib-group lib-cat" key={group.key}>
                   <summary className="group-label">
-                    <span className="cat-dot dot-integration" /> {group.title}
+                    <span className="cat-dot dot-integration" /> {group.title ? t(group.title) : group.key}
                     <span className="lib-count">{group.entries.length}</span>
                   </summary>
                   {group.entries.map((entry) => renderItem(entry, group.key))}
                 </details>
               ),
             )}
-            <div className="locked-group" aria-label="Available in Helix">
+            <div className="locked-group" aria-label={t('Available in Helix')}>
               {cloudOn && lockedOffers.length > 0
                 ? lockedOffers.map((offer) => (
                     <Link className="locked-card" to="/account" key={offer.id}>
                       <span className="name">
                         <Icon name="cloud" size={15} /> {offer.title}{' '}
-                        <span className="cloud-pill">Cloud only</span>
+                        <span className="cloud-pill">{t('Cloud only')}</span>
                       </span>
                       <span className="pitch">{offer.description}</span>
-                      <span className="upgrade">Available in Helix {'→'}</span>
+                      <span className="upgrade">{t('Available in Helix')} {'→'}</span>
                     </Link>
                   ))
                 : LOCKED_TIERS.map((tier) => (
                     <div className="locked-card" key={tier.name}>
                       <div className="name">
-                        {tier.name} <span className="padlock">locked</span>
+                        {tier.name} <span className="padlock">{t('locked')}</span>
                       </div>
                       <div className="pitch">{tier.pitch}</div>
-                      <span className="upgrade">Available in Helix</span>
+                      <span className="upgrade">{t('Available in Helix')}</span>
                     </div>
                   ))}
             </div>
