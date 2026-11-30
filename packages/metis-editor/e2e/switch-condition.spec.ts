@@ -20,7 +20,7 @@
  * (handle + config) survives a save + reload.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 
 test('a switch branch is authored with no JSON; its handle + config persist', async ({ page }) => {
   await login(page);
@@ -28,8 +28,8 @@ test('a switch branch is authored with no JSON; its handle + config persist', as
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Switch/);
-  await page.locator('.metis-node', { hasText: 'switch' }).click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node', { hasText: 'switch' }));
+  const inspector = page.locator('.modal-fullscreen');
 
   // The branch editor, not a raw JSON textarea.
   await expect(inspector.locator('.switch-builder')).toBeVisible();
@@ -51,7 +51,7 @@ test('a switch branch is authored with no JSON; its handle + config persist', as
   await expect(page.locator('.saved-hint')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node', { hasText: 'switch' }).click();
+  await editStep(page, page.locator('.metis-node', { hasText: 'switch' }));
   await expect(inspector.locator('.switch-branch-name')).toHaveValue('Big order');
   await expect(inspector.locator('.switch-val')).toHaveValue('100');
   await expect(page.locator('.react-flow__handle[data-handleid="source-branch-1"]')).toHaveCount(1);

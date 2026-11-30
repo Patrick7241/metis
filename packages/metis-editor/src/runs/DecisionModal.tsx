@@ -40,6 +40,7 @@ export function DecisionModal({
   busy,
   error,
   stale,
+  unavailable,
   onCancel,
   onConfirm,
 }: {
@@ -48,6 +49,7 @@ export function DecisionModal({
   busy: boolean;
   error: boolean;
   stale: boolean;
+  unavailable?: boolean;
   onCancel(): void;
   onConfirm(reason: string): void;
 }) {
@@ -59,6 +61,7 @@ export function DecisionModal({
   // A reason is the whole value of a rejection after the fact. Approvals can
   // stand on the approver's name alone, so a note there stays optional.
   const needsReason = rejecting && reason.trim() === '';
+  const staleAlert = stale && !busy;
 
   useEffect(() => {
     box.current?.focus();
@@ -99,16 +102,18 @@ export function DecisionModal({
           className="decision-input"
           rows={3}
           value={reason}
+          maxLength={item.native ? 1000 : undefined}
           readOnly={busy}
           placeholder={t(rejecting ? 'This will be recorded against the run' : 'Anything worth recording')}
           onChange={(event) => setReason(event.target.value)}
         />
 
         <p className="decision-note">
-          {t('Recorded against the run as your decision, with your name and the time.')}
+          {t(item.native ? 'Metis records who submitted this decision and when.' : 'Recorded against the run as your decision, with your name and the time.')}
         </p>
-        {stale && !busy ? <p className="run-error" role="alert">{t('This approval request has changed. Close this dialog and check the queue.')}</p>
-          : error && <p className="run-error" role="alert">{t('That decision did not go through')}</p>}
+        {staleAlert && <p className="run-error" role="alert">{t('This approval request has changed. Close this dialog and check the queue.')}</p>}
+        {!staleAlert && unavailable && <p className="run-error" role="status">{t('Could not check the native approval. Will retry.')}</p>}
+        {!staleAlert && !unavailable && error && <p className="run-error" role="alert">{t('That decision did not go through')}</p>}
 
         <div className="confirm-actions">
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
@@ -117,7 +122,7 @@ export function DecisionModal({
           <button
             type="button"
             className={`btn ${rejecting ? 'btn-danger' : 'btn-primary'}`}
-            disabled={busy || needsReason || stale}
+            disabled={busy || needsReason || stale || unavailable}
             title={needsReason ? t('A rejection needs a reason') : undefined}
             onClick={() => onConfirm(reason.trim())}
           >

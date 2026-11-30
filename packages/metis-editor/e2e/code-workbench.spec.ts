@@ -27,13 +27,12 @@
  * who owns the insert handle - have their own specs.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 
 const openWorkbench = async (page: import('@playwright/test').Page) => {
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Code/);
-  await page.locator('.metis-node').first().click();
-  await page.getByRole('button', { name: /Open the editor/ }).first().click();
+  await editStep(page);
   await expect(page.locator('.modal.modal-wide')).toBeVisible();
 };
 
@@ -54,21 +53,24 @@ test('the editor replaces the textarea and shows line numbers', async ({ page })
   await expect(editor.locator('textarea:not(.ime-text-area)')).toHaveCount(0);
 });
 
-test('the workbench holds what it receives, the code, a run and what it passes on', async ({
+test('double-click opens the node with input, parameters and output side by side', async ({
   page,
 }) => {
   await login(page);
-  await openWorkbench(page);
-
-  const regions = await page
-    .locator('.workbench section')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-  expect(regions).toEqual([
-    'What this step receives',
-    'The code',
-    'Test this step',
-    'What this step passes on',
-  ]);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await addStep(page, /Code/);
+  const node = page.locator('.metis-node').first();
+  const transform = () => page.locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
+  const before = await transform();
+  await node.dblclick();
+  const dialog = page.getByRole('dialog', { name: 'Code' });
+  const panes = dialog.locator('.node-detail-pane');
+  await expect(panes.locator('h3')).toHaveText(['Node input', 'Node parameters', 'Node output']);
+  const leftEdges = await panes.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
+  expect(leftEdges[0]).toBeLessThan(leftEdges[1]!);
+  expect(leftEdges[1]).toBeLessThan(leftEdges[2]!);
+  await dialog.getByRole('button', { name: 'Back to canvas' }).click();
+  expect(await transform()).toBe(before);
 });
 
 test('Escape closes the workbench and hands focus back', async ({ page }) => {
@@ -77,19 +79,36 @@ test('Escape closes the workbench and hands focus back', async ({ page }) => {
 
   await page.keyboard.press('Escape');
   await expect(page.locator('.modal.modal-wide')).toHaveCount(0);
-  // Back on the button that opened it, not lost at the top of the document.
-  await expect(page.getByRole('button', { name: /Open the editor/ }).first()).toBeFocused();
+  // Back on the node, not lost at the top of the document.
+  await expect(page.locator('.react-flow__node').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Code' })).toBeVisible();
 });
 
-test('a code step points at the workbench instead of a second place to test', async ({ page }) => {
+test('a code step has exactly one configuration and test surface', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Code/);
   await page.locator('.metis-node').first().click();
-  await page.getByRole('tab', { name: 'Test' }).click();
-
-  // Two sample inputs for one step would drift, and whichever you edited last
-  // is the one you remember.
-  await expect(page.locator('.test-tab')).toContainText('written and run in the editor');
   await expect(page.getByLabel('Sample input JSON')).toHaveCount(0);
+  await page.locator('.metis-node').first().getByRole('button', { name: 'Edit step' }).click();
+  await expect(page.getByLabel('Sample input JSON')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Run this step' })).toHaveCount(1);
+});
+
+test('on a narrow screen node details start with parameters and switch panes without leaving', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await login(page);
+  await openWorkbench(page);
+  const details = page.getByRole('dialog', { name: 'Code' });
+  await expect(details.getByRole('region', { name: 'Node parameters' })).toBeVisible();
+  await expect(details.getByRole('region', { name: 'Node input' })).toBeHidden();
+  await details.getByRole('button', { name: 'Node input' }).click();
+  await expect(details.getByRole('textbox', { name: 'Sample input JSON' })).toBeVisible();
+  await details.getByRole('button', { name: 'Node output' }).click();
+  await expect(details.getByRole('region', { name: 'Node output' })).toBeVisible();
+  await details.getByRole('button', { name: 'Node parameters' }).click();
+  await details.getByRole('button', { name: 'Run this step' }).click();
+  await expect(details.getByRole('region', { name: 'Node output' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

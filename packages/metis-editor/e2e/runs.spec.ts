@@ -20,7 +20,7 @@
  * and flips the run to completed, and the Temporal raw view is linked.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep, closeStep } from './helpers.js';
 
 test('run history renders from the gateway with per-node logs', async ({ page }) => {
   await login(page);
@@ -237,11 +237,30 @@ test('the builder Run button runs in place and paints step states, without leavi
   await expect(page.locator('.toast-info', { hasText: 'Run started' })).toBeVisible();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
   await expect(page.locator('.metis-node.is-completed').first()).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('.b-run-watch')).toContainText('Manual run: completed');
+  const runPanel = page.getByRole('region', { name: 'Run data' });
+  await expect(runPanel).toContainText('Manual run: completed');
+  const canvas = page.locator('.react-flow__viewport');
+  const transform = () => canvas.evaluate((el) => (el as HTMLElement).style.transform);
+  const initial = await transform();
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(transform).not.toBe(initial);
+  // The zoom button uses XYFlow's default duration of zero.
+  const zoomed = await transform();
+  await runPanel.getByRole('button', { name: 'Run data' }).click();
+  const inspector = await editStep(page, page.locator('.metis-node').last());
+  await expect(inspector).toBeVisible();
+  const selected = await inspector.getByRole('textbox', { name: 'Step name' }).inputValue();
+  await closeStep(page);
   await page.getByRole('link', { name: 'Run detail', exact: true }).click();
   await expect(page.locator('.exec-meta .status')).toHaveText('completed');
   await page.getByRole('link', { name: 'Back to builder' }).click();
   await expect(page.locator('.metis-node')).toHaveCount(2);
+  await expect(page.locator('.metis-node').last()).toHaveClass(/selected/);
+  await editStep(page, page.locator('.metis-node').last());
+  await expect(inspector.getByRole('textbox', { name: 'Step name' })).toHaveValue(selected);
+  await closeStep(page);
+  await expect.poll(transform).toBe(zoomed);
+  await expect(runPanel).toContainText('Manual run: completed');
 });
 
 test('a manual run still in flight is not marked finished when canvas checks stop', async ({ page }) => {
@@ -259,8 +278,9 @@ test('a manual run still in flight is not marked finished when canvas checks sto
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Webhook Start/);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
-  await expect(page.locator('.b-run-watch')).toContainText('Manual run: running');
-  await expect(page.locator('.b-run-watch')).toContainText('Status checks paused.', { timeout: 22_000 });
+  const runPanel = page.getByRole('region', { name: 'Run data' });
+  await expect(runPanel).toContainText('Manual run: running');
+  await expect(runPanel).toContainText('Status checks paused.', { timeout: 22_000 });
   await expect(page.getByRole('link', { name: 'Run detail' })).toHaveAttribute('href', `/executions/${executionId}`);
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
   await expect(page.locator('.toast-success', { hasText: 'Run finished' })).toHaveCount(0);

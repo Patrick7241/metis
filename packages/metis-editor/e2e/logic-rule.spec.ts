@@ -19,7 +19,7 @@
  * no JSON, and it persists a save + reload.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 
 test('a logic rule is built with AND/OR/NOT (no JSON) and persists', async ({ page }) => {
   await login(page);
@@ -27,8 +27,8 @@ test('a logic rule is built with AND/OR/NOT (no JSON) and persists', async ({ pa
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Logic/);
-  await page.locator('.metis-node', { hasText: 'logic' }).click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node', { hasText: 'logic' }));
+  const inspector = page.locator('.modal-fullscreen');
 
   // The predicate-tree builder, not a raw JSON object.
   await expect(inspector.locator('.logic-builder')).toBeVisible();
@@ -52,7 +52,7 @@ test('a logic rule is built with AND/OR/NOT (no JSON) and persists', async ({ pa
   await expect(page.locator('.saved-hint')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node', { hasText: 'logic' }).click();
+  await editStep(page, page.locator('.metis-node', { hasText: 'logic' }));
   await expect(inspector.locator('.pred-leaf').first().locator('.switch-val')).toHaveValue('100');
   await expect(inspector.locator('.pred-leaf')).toHaveCount(2);
   await expect(inspector.locator('.pred-group').first().getByRole('tab', { name: 'OR' })).toHaveAttribute(

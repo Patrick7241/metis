@@ -23,7 +23,8 @@ import { useFlow } from '../flow-store.js';
 import { ensureUplift } from '../uplift-store.js';
 import { statusText, useI18n } from '../i18n.js';
 import { BuilderCanvas } from './BuilderCanvas.js';
-import { Inspector } from './Inspector.js';
+import { NodeDetails } from './inspector/NodeDetails.js';
+import { entryFor } from './inspector/upstream-variables.js';
 import { Palette } from './Palette.js';
 import { ConsentModal, type ConsentChoice } from './ConsentModal.js';
 import { CloudWorkflowModal, DegradedBanner } from './CloudControls.js';
@@ -31,6 +32,7 @@ import { Modal } from './inspector/Modal.js';
 import { timeAgo } from '../runs/format.js';
 import { BuilderLoading, useBuilderResources } from './BuilderResources.js';
 import { BuilderFeedback, BuilderToolbar, type BuilderAction } from './BuilderToolbar.js';
+import { BuilderRunPanel } from './BuilderRunPanel.js';
 import { useCanvasRun } from './use-canvas-run.js';
 
 export function BuilderPage() {
@@ -47,7 +49,21 @@ export function BuilderPage() {
   // canvas - taken steps coloured by outcome, orphaned branches greyed.
   const [searchParams] = useSearchParams();
   const replayRun = searchParams.get('run') ?? undefined;
-  const { manualRun, paint, replayStatus, beginRun, clear: clearRunPaint } = useCanvasRun(flow.workflowId, replayRun);
+  const { manualRun, paint, replayStatus, replayLogs, beginRun, clear: clearRunPaint, clearReplay, refresh: refreshRun } = useCanvasRun(flow.workflowId, replayRun);
+  const [openRunId, setOpenRunId] = useState<string>();
+  const [detailId, setDetailId] = useState<string>();
+  const detailNode = flow.nodes.find((node) => node.id === detailId);
+  const openNode = useCallback((nodeId: string) => {
+    useFlow.getState().select(nodeId);
+    setDetailId(nodeId);
+  }, []);
+  const closeNode = () => {
+    setDetailId(undefined);
+    if (detailId) requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`.builder-canvas .react-flow__node[data-id="${CSS.escape(detailId)}"]`)
+        ?.focus({ preventScroll: true });
+    });
+  };
 
   const [libOpen, setLibOpen] = useState(false);
   // The workflow's cloud toggle lives behind the bar's cloud button; the
@@ -70,10 +86,10 @@ export function BuilderPage() {
   };
   // When the library was opened from a node's "+", the picked step connects
   // straight off that node's output.
-  const [libFrom, setLibFrom] = useState<string | undefined>();
+  const [libFrom, setLibFrom] = useState<{ nodeId: string; sourceHandle?: string }>();
 
-  const openLibraryAfter = useCallback((nodeId: string) => {
-    setLibFrom(nodeId);
+  const openLibraryAfter = useCallback((nodeId: string, sourceHandle?: string) => {
+    setLibFrom({ nodeId, sourceHandle });
     setLibOpen(true);
   }, []);
   const closeLibrary = useCallback(() => {
@@ -137,7 +153,8 @@ export function BuilderPage() {
         input: {},
         ...(consent?.decision === 'cloud' && !consent.remember ? { cloudConsent: true } : {}),
       });
-      beginRun(id, started.executionId);
+      beginRun(started.executionId);
+      setOpenRunId(started.executionId);
       toast.info(t('Run started'));
     } catch (cause) {
       const message = cause instanceof ApiError ? cause.message : t('Could not run the workflow');
@@ -194,12 +211,18 @@ export function BuilderPage() {
   ><Icon name="plus" size={16} /> {t('Add step')}</button>;
 
   return (
-    <section className="builder" aria-label={t('Workflow builder')}>
+    <section className="builder" aria-label={t('Workflow builder')} inert={detailNode ? true : undefined} aria-hidden={detailNode ? true : undefined}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey) || !event.currentTarget.contains(event.target as Node)) return;
+        if (action || watching || empty || apiStart || detailNode || libOpen || event.defaultPrevented) return;
+        event.preventDefault();
+        void run();
+      }}>
       <BuilderToolbar
         action={action} watching={watching} hasApiStart={Boolean(apiStart)} onVersions={openVersions}
         onCloud={() => setCloudOpen(true)} onSave={() => void save()} onRun={() => void run()} onPublish={() => void publish()}
       />
-      <BuilderFeedback dirty={flow.dirty} saved={Boolean(savedAt)} error={runError} run={replayRun ? undefined : manualRun} origin={runOrigin} onClear={clearRunPaint} />
+      <BuilderFeedback dirty={flow.dirty} saved={Boolean(savedAt)} error={runError} />
       {/* One React Flow provider around the whole body so the library (outside
           the canvas) can place new nodes in the current viewport. */}
       <ReactFlowProvider>
@@ -221,8 +244,8 @@ export function BuilderPage() {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => {
-                  clearRunPaint();
-                  navigate(location.pathname);
+                  clearReplay();
+                  navigate(location.pathname, { replace: true });
                 }}
               >
                 {t('Exit run view')}
@@ -233,12 +256,13 @@ export function BuilderPage() {
             <DegradedBanner
               belowReplay={Boolean(replayRun)}
               why={Object.values(paint.degraded)[0]?.why}
-              onSeeStep={() => { const nodeId = Object.keys(paint.degraded)[0]; if (nodeId) flow.select(nodeId); }}
+              onSeeStep={() => { const nodeId = Object.keys(paint.degraded)[0]; if (nodeId) openNode(nodeId); }}
             />
           )}
           <BuilderCanvas
             catalogue={catalogue}
             onAddAfter={openLibraryAfter}
+            onOpenNode={openNode}
             runStates={paint.states}
             runBadges={paint.badges}
             runDegraded={paint.degraded}
@@ -274,6 +298,10 @@ export function BuilderPage() {
             </Modal>
           )}
           {cloudOpen && <CloudWorkflowModal onClose={() => setCloudOpen(false)} />}
+          {manualRun && !replayRun && <BuilderRunPanel key={manualRun.executionId} run={manualRun} nodes={flow.nodes}
+            catalogue={catalogue} origin={runOrigin} expanded={openRunId === manualRun.executionId}
+            onToggle={() => setOpenRunId(openRunId === manualRun.executionId ? undefined : manualRun.executionId)}
+            onEditStep={openNode} onRefresh={refreshRun} />}
           {consentAsk && (
             <ConsentModal onChoose={(choice) => { setConsentAsk(false); run(choice).catch(() => undefined); }} />
           )}
@@ -281,9 +309,12 @@ export function BuilderPage() {
             catalogue={catalogue}
             open={libOpen}
             onClose={closeLibrary}
-            fromNodeId={libFrom}
+            fromNodeId={libFrom?.nodeId}
+            fromHandle={libFrom?.sourceHandle}
           />
-          <Inspector catalogue={catalogue} onSave={save} />
+          {detailNode && <NodeDetails key={detailNode.id} node={detailNode} entry={entryFor(catalogue, detailNode)}
+            catalogue={catalogue} onSave={save} busy={Boolean(action)} onClose={closeNode}
+            logs={(replayRun ? replayLogs : manualRun?.logs) ?? []} replay={Boolean(replayRun)} />}
         </div>
       </ReactFlowProvider>
     </section>

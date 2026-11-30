@@ -16,21 +16,20 @@
 
 /**
  * The node inspector: the premium right-side panel. Entries render
- * their Setup form from schema alone (with rich method/headers widgets), a
- * keyboard tablist gates Setup/Test/History/Policy, edits merge live, and a
- * save round-trips exactly. It is always a right panel, never a modal.
+ * their parameter form from schema alone (with rich method/headers widgets),
+ * the editor's tabs remain keyboard-operable, and a save round-trips exactly.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep, setEditorValue } from './helpers.js';
+import { login, addStep, setEditorValue, editStep } from './helpers.js';
 
 test('three differently-shaped entries render from their schemas alone', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
   const name = inspector.getByLabel('Step name');
 
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await expect(name).toHaveValue('HTTP API');
   await expect(inspector.locator('[data-field="url"] input')).toBeVisible();
   // Method is a set of pills, not a select.
@@ -41,13 +40,13 @@ test('three differently-shaped entries render from their schemas alone', async (
   await expect(inspector.locator('[data-field="headers"] .kv-editor')).toBeVisible();
 
   await addStep(page, /Wait Until/);
-  await page.locator('.metis-node').nth(1).click();
+  await editStep(page, page.locator('.metis-node').nth(1));
   await expect(name).toHaveValue('Wait Until');
   await expect(inspector.locator('[data-field="waitMinutes"] input[type="number"]')).toBeVisible();
   await expect(inspector.locator('[data-field="dateFrom"] input')).toBeVisible();
 
   await addStep(page, /^Code/);
-  await page.locator('.metis-node').nth(2).click();
+  await editStep(page, page.locator('.metis-node').nth(2));
   await expect(name).toHaveValue('Code');
   // A code editor now, not a textarea: line numbers and highlighting, because a
   // step that reports "line 3" needs a line 3 you can see.
@@ -60,18 +59,18 @@ test('edits merge live, save and read back exactly', async ({ page }) => {
   await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.getByLabel('Step name').fill('Create order');
   await inspector.locator('[data-field="url"] input').fill('https://api.example.test/orders');
   await inspector.locator('[data-field="method"]').getByRole('button', { name: 'POST', exact: true }).click();
 
   // The footer Save persists and moves to the new id's URL.
-  await inspector.locator('.ins-foot .btn-primary').click();
+  await inspector.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
 
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await expect(inspector.getByLabel('Step name')).toHaveValue('Create order');
   await expect(inspector.locator('[data-field="url"] input')).toHaveValue(
     'https://api.example.test/orders',
@@ -85,8 +84,8 @@ test('the headers editor adds and edits rows', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('.disclosure > summary').click();
 
   const headers = inspector.locator('[data-field="headers"]');
@@ -102,8 +101,8 @@ test('an invalid JSON object field is rejected inline as you type', async ({ pag
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('.disclosure > summary').click();
   // auth is a plain object field, so it edits as JSON.
   await setEditorValue(page, 'auth', '{not json');
@@ -114,24 +113,26 @@ test('the tabs are a keyboard-operable tablist', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
-  const setup = inspector.getByRole('tab', { name: 'Setup' });
+  const setup = inspector.getByRole('tab', { name: 'Parameters' });
   await setup.focus();
   await expect(setup).toHaveAttribute('aria-selected', 'true');
-  // The HTTP API node carries docs, so Guide sits between Setup and Test.
+  // Pressing an arrow selects the next tab, and Home returns to Parameters.
   await page.keyboard.press('ArrowRight');
-  await expect(inspector.getByRole('tab', { name: 'Guide' })).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector.getByRole('tab', { name: 'Policy' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowRight');
-  await expect(inspector.getByRole('tab', { name: 'Test' })).toHaveAttribute('aria-selected', 'true');
-  await expect(inspector.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'false');
+  await expect(inspector.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector.getByRole('tab', { name: 'Parameters' })).toHaveAttribute('aria-selected', 'false');
+  await page.keyboard.press('Home');
+  await expect(setup).toBeFocused();
 });
 
 test('the palette lists node types, not a connector; a bound node picks a connection', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
 
   // `connector` is not-a-node: the library offers node TYPES, never a Connector node.
   await page.getByRole('button', { name: 'Add step' }).click();
@@ -142,7 +143,7 @@ test('the palette lists node types, not a connector; a bound node picks a connec
   // CONNECTION selector (pick one or create a new named one) - not a
   // connector-type picker, and no category narrower.
   await addStep(page, /SendGrid/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   const picker = inspector.locator('.connector-picker');
   await expect(picker.locator('#conn-conn')).toBeVisible();
   await expect(picker.getByRole('button', { name: '+ New connection' })).toBeVisible();
@@ -153,11 +154,11 @@ test('the palette lists node types, not a connector; a bound node picks a connec
 test('a wired-connector node is a bespoke step: operation enum + a connection', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
 
   // GitHub is a droppable node type generated from the connector catalogue.
   await addStep(page, /GitHub/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
 
   // Its operations come from the connector (getRepo / listIssues / createIssue).
   const op = inspector.locator('[data-field="operation"] select');
@@ -174,9 +175,9 @@ test('a wired-connector node is a bespoke step: operation enum + a connection', 
 test('a connector node renders a field per operation parameter', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
   await addStep(page, /GitHub/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
 
   // getRepo's path is /repos/{owner}/{repo}, so choosing it reveals owner + repo.
   await inspector.locator('[data-field="operation"] select').selectOption('getRepo');
@@ -197,17 +198,17 @@ test('a connector node renders a field per operation parameter', async ({ page }
 test('a connection is created + tested in a modal, then tested from the inspector', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
 
   await addStep(page, /^Data/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   const picker = inspector.locator('.connector-picker');
   await expect(picker.locator('#conn-conn')).toBeVisible();
 
   // "+ New connection" opens a MODAL (more surface area) with the database form
   // and a Test button.
   await picker.getByRole('button', { name: '+ New connection' }).click();
-  const modal = page.locator('.modal');
+  const modal = page.locator('.modal:not(.modal-fullscreen)');
   await expect(modal).toBeVisible();
   await expect(modal.locator('#cred-host')).toBeVisible();
   await expect(modal.locator('#cred-password')).toHaveAttribute('type', 'password');
@@ -226,7 +227,7 @@ test('a connection is created + tested in a modal, then tested from the inspecto
 
   // Create + use it; the modal closes and the connection is selected.
   await modal.getByRole('button', { name: 'Create' }).click();
-  await expect(page.locator('.modal')).toHaveCount(0);
+  await expect(page.locator('.modal:not(.modal-fullscreen)')).toHaveCount(0);
   await expect(picker.locator('#conn-conn')).toHaveValue(/conn_/);
 
   // The selected connection can also be tested from the inspector.
@@ -236,15 +237,15 @@ test('a connection is created + tested in a modal, then tested from the inspecto
   });
 });
 
-test('the inspector is always the wide panel (no user/developer mode)', async ({ page }) => {
+test('the node editor is a single full-width surface', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
 
-  const inspector = page.locator('.inspector');
+  const inspector = page.locator('.modal-fullscreen');
   await expect(inspector).toBeVisible();
-  await expect(inspector).toHaveClass(/inspector-wide/);
+  await expect(inspector.getByRole('region', { name: 'Node parameters' })).toBeVisible();
   await expect(inspector.locator('[data-field="url"] input')).toBeVisible();
   // The user/developer toggle is gone.
   await expect(page.getByRole('button', { name: 'Developer', exact: true })).toHaveCount(0);
@@ -255,19 +256,19 @@ test('removing a step asks for confirmation; cancel keeps it', async ({ page }) 
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
   // Cancel keeps the node on the canvas.
   await inspector.getByRole('button', { name: 'Remove step' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: /^Remove/ });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('.metis-node')).toHaveCount(1);
 
   // Confirm removes it and announces it.
   await inspector.getByRole('button', { name: 'Remove step' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await dialog.getByRole('button', { name: 'Remove' }).click();
   await expect(page.locator('.metis-node')).toHaveCount(0);
   await expect(page.locator('.toast-info', { hasText: 'Step removed' })).toBeVisible();
 });
@@ -276,8 +277,8 @@ test('a schema with no required fields renders everything up front (no disclosur
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /Wait Until/);
-  await page.locator('.metis-node').first().click();
-  const configure = page.locator('.inspector .ins-region[aria-label="Configure"]');
+  await editStep(page, page.locator('.metis-node').first());
+  const configure = page.locator('.modal-fullscreen .ins-region[aria-label="Configure"]');
 
   // Wait Until declares no required fields: all of them are primary, none
   // hide behind "Show advanced".
@@ -286,56 +287,44 @@ test('a schema with no required fields renders everything up front (no disclosur
   await expect(configure.locator('.disclosure')).toHaveCount(0);
 });
 
-// A No Operation step, not a Code step: code is written and run in the
-// workbench now (code-workbench.spec.ts), and the Test tab still serves every
-// other type - which is the half that would rot unnoticed without these.
-test('the Test tab runs this step alone and shows its output', async ({ page }) => {
+test('node details run a non-code step alone and show its output', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
-  await inspector.getByRole('tab', { name: 'Test' }).click();
-  await inspector.locator('#test-input').fill('{"who":"metis"}');
-  await inspector.getByRole('button', { name: 'Test this step' }).click();
-
-  await expect(inspector.locator('.test-status')).toContainText(/Run (completed|running)/);
-  await expect(inspector.locator('.test-result-label')).toHaveText('This step returned', {
-    timeout: 15000,
-  });
-  await expect(inspector.locator('.test-output')).toContainText('"simulated": true');
+  const details = page.getByRole('dialog', { name: 'No Operation' });
+  await details.getByRole('textbox', { name: 'Sample input JSON' }).fill('{"who":"metis"}');
+  await details.getByRole('button', { name: 'Run this step' }).click();
+  await expect(details.locator('.test-output')).toContainText('"simulated": true');
 });
 
-test('the Test tab surfaces a failing step with its error', async ({ page }) => {
+test('node details surface a failing step with its error', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
   // The harness engine fails any step named "Fail me".
   await inspector.getByLabel('Step name').fill('Fail me');
-  await inspector.getByRole('tab', { name: 'Test' }).click();
-  await inspector.getByRole('button', { name: 'Test this step' }).click();
-
-  await expect(inspector.locator('.test-result-label')).toHaveText('This step failed', {
-    timeout: 15000,
-  });
-  await expect(inspector.locator('.test-output-error')).toContainText('simulated failure');
+  const details = page.getByRole('dialog', { name: 'Fail me' });
+  await details.getByRole('button', { name: 'Run this step' }).click();
+  await expect(details.locator('.test-output-error')).toContainText('simulated failure');
 });
 
 test('the History tab lists runs and expands to this step logs', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /No Operation/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
-  // Produce one run through the Test tab, then read it back in History.
-  await inspector.getByRole('tab', { name: 'Test' }).click();
-  await inspector.getByRole('button', { name: 'Test this step' }).click();
-  await expect(inspector.locator('.test-result-label')).toBeVisible({ timeout: 15000 });
+  // Produce a test run in node details, then read it back in History.
+  const details = page.getByRole('dialog', { name: 'No Operation' });
+  await details.getByRole('button', { name: 'Run this step' }).click();
+  await expect(details.locator('.test-output')).toContainText('"simulated": true');
 
   await inspector.getByRole('tab', { name: 'History' }).click();
   const row = inspector.locator('.hist-row').first();
@@ -349,18 +338,18 @@ test('the Policy tab round-trips through save and reload', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /HTTP API/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
   await inspector.getByRole('tab', { name: 'Policy' }).click();
   await inspector.locator('#policy-retries').fill('3');
   await inspector.locator('#policy-timeout').fill('30');
   await inspector.getByRole('button', { name: 'Carry on' }).click();
-  await inspector.locator('.ins-foot .btn-primary').click();
+  await inspector.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
 
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await inspector.getByRole('tab', { name: 'Policy' }).click();
   await expect(inspector.locator('#policy-retries')).toHaveValue('3');
   await expect(inspector.locator('#policy-timeout')).toHaveValue('30');

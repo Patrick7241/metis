@@ -32,6 +32,7 @@ import {
   Panel,
   ReactFlow,
   useReactFlow,
+  useStore,
   useViewport,
   type Connection,
   type Edge,
@@ -65,13 +66,17 @@ function LayoutControls() {
   const { t } = useI18n();
   const flow = useFlow();
   const { fitView } = useReactFlow();
+  const fittedLayout = useRef(flow.layoutVersion);
   // Fit AFTER the new positions commit and React Flow re-measures: two
   // animation frames, not a fixed timeout, so the viewport frames correctly.
   useEffect(() => {
-    if (flow.layoutVersion === 0) return undefined;
+    if (flow.layoutVersion === fittedLayout.current) return undefined;
     let inner = 0;
     const outer = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => fitView({ duration: 300, padding: 0.2 }));
+      inner = requestAnimationFrame(() => {
+        fittedLayout.current = flow.layoutVersion;
+        void fitView({ duration: 300, padding: 0.2, maxZoom: 1 });
+      });
     });
     return () => {
       cancelAnimationFrame(outer);
@@ -107,7 +112,7 @@ function BuilderZoom() {
       <button type="button" className="btn btn-icon" aria-label={t('Zoom in')} onClick={() => zoomIn()}>
         <Icon name="plus" size={14} />
       </button>
-      <button type="button" className="btn btn-icon" aria-label={t('Fit to view')} onClick={() => fitView({ duration: 300, padding: 0.2 })}>
+      <button type="button" className="btn btn-icon" aria-label={t('Fit to view')} onClick={() => fitView({ duration: 300, padding: 0.2, maxZoom: 1 })}>
         <Icon name="grid" size={14} />
       </button>
     </div>
@@ -117,12 +122,14 @@ function BuilderZoom() {
 export function BuilderCanvas({
   catalogue,
   onAddAfter,
+  onOpenNode,
   runStates,
   runBadges,
   runDegraded,
 }: {
   catalogue: CatalogueEntry[];
-  onAddAfter?: (nodeId: string) => void;
+  onAddAfter?: (nodeId: string, sourceHandle?: string) => void;
+  onOpenNode(nodeId: string): void;
   runStates?: Record<string, 'running' | 'completed' | 'failed' | 'orphaned'>;
   runBadges?: Record<string, string>;
   /** Steps the last run routed to the cloud but ran here instead, with the
@@ -131,6 +138,20 @@ export function BuilderCanvas({
 }) {
   const { locale, t } = useI18n();
   const flow = useFlow();
+  const [initialViewport] = useState(flow.viewport);
+  const needsInitialFit = useRef(!initialViewport && flow.nodes.length > 0);
+  const measuredAll = useStore(({ nodeLookup, width, height }) => {
+    if (!needsInitialFit.current || !nodeLookup.size || !width || !height) return false;
+    return [...nodeLookup.values()].every(({ measured }) => Boolean(measured.width && measured.height));
+  });
+  const { fitView, viewportInitialized } = useReactFlow();
+  // Built-in fitView can fire on the first measured node, before the rest of
+  // the graph is ready. Frame the entire graph once, then leave the view alone.
+  useEffect(() => {
+    if (!needsInitialFit.current || !measuredAll || !viewportInitialized) return;
+    needsInitialFit.current = false;
+    void fitView({ padding: 0.2, maxZoom: 1 });
+  }, [fitView, measuredAll, viewportInitialized]);
   // Routing chips only render when the workflow's cloud toggle is on: with
   // it off, a per-step "In the cloud" setting is inert and must not claim
   // otherwise on the canvas.
@@ -169,13 +190,14 @@ export function BuilderCanvas({
           // A switch's branch handles come from its config (one per option).
           config: node.data?.config,
           onAddAfter,
+          onOpenNode,
           runStatus: runStates?.[node.id],
           runBadge: runBadges?.[node.id],
           cloudMode: cloudEnabled ? cloudModeOf(node) : undefined,
           runDegraded: runDegraded?.[node.id],
         },
       })),
-    [flow.nodes, flow.selectedNodeId, categoryOf, entries, locale, onAddAfter, runStates, runBadges, runDegraded, cloudEnabled],
+    [flow.nodes, flow.selectedNodeId, categoryOf, entries, locale, onAddAfter, onOpenNode, runStates, runBadges, runDegraded, cloudEnabled],
   );
 
   // Which link the pointer or keyboard is on. Canvas-only state: it is not part
@@ -214,10 +236,11 @@ export function BuilderCanvas({
         if (change.type === 'remove') {
           flow.removeNode(change.id);
         }
-        if (change.type === 'select') {
-          flow.select(change.selected ? change.id : undefined);
-        }
       }
+      // React Flow batches deselection of the old node with selection of the new.
+      const selected = changes.find((change) => change.type === 'select' && change.selected);
+      if (selected?.type === 'select') flow.select(selected.id);
+      else if (changes.some((change) => change.type === 'select' && change.id === flow.selectedNodeId)) flow.select();
     },
     [flow],
   );
@@ -228,8 +251,8 @@ export function BuilderCanvas({
    * XYFlow only applies changes itself when it owns the edges (`defaultEdges`).
    * With a controlled `edges` prop it hands every change to `onEdgesChange` and
    * drops them on the floor if that prop is missing - so `select` never landed,
-   * an edge could never reach `selected: true`, and `deleteKeyCode` therefore
-   * found nothing to delete. Backspace looked broken because it WAS.
+   * an edge could never reach `selected: true`, so the keyboard shortcut
+   * found nothing to delete.
    */
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
@@ -260,7 +283,20 @@ export function BuilderCanvas({
   );
 
   return (
-    <section className="builder-canvas" aria-label={t('Workflow canvas')}>
+    <section className="builder-canvas" aria-label={t('Workflow canvas')} onKeyDown={(event) => {
+      if (event.key === 'Enter' && event.target instanceof HTMLElement && event.target.matches('.react-flow__node') && event.target.dataset.id) {
+        onOpenNode(event.target.dataset.id);
+      }
+      // Delete belongs to the focused canvas, never an editor, toolbar or modal.
+      if (event.defaultPrevented || (event.key !== 'Delete' && event.key !== 'Backspace')) return;
+      if (!(event.target instanceof Element) || !event.target.matches('.react-flow__node, .react-flow__edge')) return;
+      event.preventDefault();
+      if (event.target.matches('.react-flow__edge') && selectedEdgeId) {
+        flow.removeEdge(selectedEdgeId);
+        setSelectedEdgeId(undefined);
+      }
+      if (event.target.matches('.react-flow__node') && flow.selectedNodeId) flow.removeNode(flow.selectedNodeId);
+    }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -269,13 +305,18 @@ export function BuilderCanvas({
         onEdgesChange={onEdgesChange}
         edgeTypes={edgeTypes}
         onConnect={onConnect}
-        onNodeClick={(_event, node) => flow.select(node.id)}
+        onNodeClick={(_event, node) => { setSelectedEdgeId(undefined); flow.select(node.id); }}
+        onNodeDoubleClick={(event, node) => {
+          if (!(event.target instanceof Element) || !event.target.closest('button, .react-flow__handle')) onOpenNode(node.id);
+        }}
         onPaneClick={() => {
           flow.select(undefined);
           setSelectedEdgeId(undefined);
         }}
-        fitView={flow.nodes.length > 0}
-        deleteKeyCode={['Backspace', 'Delete']}
+        autoPanOnNodeFocus={false}
+        defaultViewport={initialViewport}
+        onMoveEnd={(_event, viewport) => flow.rememberViewport(viewport)}
+        deleteKeyCode={null}
         proOptions={{ hideAttribution: true }}
       >
         {flow.nodes.length > 1 && (

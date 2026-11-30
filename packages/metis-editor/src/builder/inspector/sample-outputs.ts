@@ -28,6 +28,25 @@
  */
 
 import type { Message } from '../../i18n.js';
+import type { WorkflowNode } from '../../api.js';
+
+export interface DeclaredOutputField {
+  key: string;
+  type: string;
+}
+
+export function declaredOutputFields(node: WorkflowNode | undefined): DeclaredOutputField[] {
+  if (!Array.isArray(node?.data.outputs)) return [];
+  const fields = new Map<string, DeclaredOutputField>();
+  for (const spec of node.data.outputs) {
+    const rows = (spec as { manualData?: { key?: string; type?: string }[] } | null)?.manualData;
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (typeof row?.key === 'string' && row.key && !fields.has(row.key)) fields.set(row.key, { key: row.key, type: row.type ?? 'string' });
+    }
+  }
+  return [...fields.values()];
+}
 
 export interface SampleOutputRow {
   key: string;
@@ -41,7 +60,7 @@ export interface InferResult {
 }
 
 /** The JSON type name for a value, distinguishing null and array from object. */
-function jsonTypeOf(value: unknown): string {
+export function jsonTypeOf(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   return typeof value;

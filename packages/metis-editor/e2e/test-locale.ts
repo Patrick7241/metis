@@ -18,7 +18,7 @@ import { LOCALE_KEY } from '../src/i18n.js';
 /** Existing browser specs use English labels. Locale specs start with empty storage. */
 export const englishStorageState: BrowserContextOptions['storageState'] = {
   cookies: [],
-  origins: ['http://127.0.0.1:4180', 'http://127.0.0.1:3002', 'http://localhost:3002'].map((origin) => ({
+  origins: ['http://127.0.0.1:4180', 'http://127.0.0.1:4190', 'http://127.0.0.1:3002', 'http://localhost:3002'].map((origin) => ({
     origin,
     localStorage: [{ name: LOCALE_KEY, value: 'en' }],
   })),

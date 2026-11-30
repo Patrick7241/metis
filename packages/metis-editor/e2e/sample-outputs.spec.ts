@@ -21,7 +21,7 @@
  * inputs the next step can use.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { login } from './helpers.js';
+import { login, editStep } from './helpers.js';
 
 const seedWebhookWorkflow = (page: Page) =>
   page.evaluate(async () => {
@@ -59,8 +59,8 @@ test('a pasted sample declares trigger outputs that persist and flow downstream'
   await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
 
   // Select the webhook trigger; its "Passes on" region offers the sample paste.
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   const sample = inspector.locator('[data-testid="sample-request"]');
   await expect(sample).toBeVisible();
 
@@ -71,23 +71,26 @@ test('a pasted sample declares trigger outputs that persist and flow downstream'
   await expect(inspector.locator('[data-testid="sample-applied"]')).toContainText('body.firstName');
 
   // Save round-trips to the new id; reload proves the declaration persisted.
-  await inspector.locator('.ins-foot .btn-primary').click();
+  await inspector.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await expect(inspector.locator('[data-testid="sample-applied"]')).toContainText('body.firstName');
   await expect(inspector.locator('[data-testid="sample-applied"]')).toContainText('body.lastName');
 
   // Downstream the code step now sees those fields as inputs it can use.
-  await page.locator('.metis-node').nth(1).click();
-  await expect(inspector.locator('.io-region').first()).toContainText('body.firstName');
+  await editStep(page, page.locator('.metis-node').nth(1));
+  const dataIn = inspector.getByRole('textbox', { name: 'Data in' });
+  await expect(dataIn).toBeVisible();
+  await inspector.getByRole('button', { name: /insert .*body\.firstName/i }).click();
+  await expect(dataIn).toHaveValue('{{hook.data.body.firstName}}');
 });
 
 test('invalid JSON shows an inline error and declares nothing', async ({ page }) => {
   await login(page);
   const { id } = await seedWebhookWorkflow(page);
   await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   const sample = page.locator('[data-testid="sample-request"]');
   await sample.getByLabel('Example body (JSON)').fill('{not json');
   await expect(sample.getByRole('alert')).toContainText(/valid JSON/i);

@@ -32,6 +32,9 @@ import {
   type ApiRunResult,
   type ExecutionPort,
   type ExecutionStatusValue,
+  type NativeApproval,
+  type NativeApprovalDecision,
+  type NativeApprovalResult,
   type NativeGreetingReplyResult,
   type NativeRunAction,
   type NativeRunActionResult,
@@ -41,7 +44,8 @@ import {
   type TemporalExecutionSummary,
 } from '@mindlynx/metis-ports';
 import { isNativeGreeting, localizeGreetingSteps, readNativeGreeting } from './native-greeting.js';
-import { projectNativeRunSteps, readModelLifecycleStep, readNativeRunHistory } from './native-run-trace.js';
+import { isModelLifecycle, modelLifecycleState, submitModelLifecycleDecision } from './native-model-approval.js';
+import { projectNativeRunSteps, readNativeRunHistory } from './native-run-trace.js';
 import { SelfHealing } from './self-heal.js';
 import { readVisibilityPage } from './temporal-visibility.js';
 
@@ -251,15 +255,28 @@ export class TemporalExecutionAdapter implements ExecutionPort {
           truncated: partial, greeting: greeting ?? null, info,
         };
       }
-      if (!partial) {
-        const businessStep = await client.connection.withDeadline(
-          Date.now() + 1500,
-          () => readModelLifecycleStep(description, () => handle.query('status')),
-        ).catch(() => undefined);
-        if (businessStep) steps.push(businessStep);
-      }
-      return { workflowId, runId, workflowType: description.type, status, steps, truncated: partial, info };
+      const model = status === 'RUNNING' && isModelLifecycle(description)
+        ? await client.connection.withDeadline(Date.now() + 1500, () => handle.query('status')).then(modelLifecycleState, () => null)
+        : undefined;
+      if (!partial && model?.step) steps.push(model.step);
+      return {
+        workflowId, runId, workflowType: description.type, status, steps, truncated: partial, info,
+        nativeApproval: model === null ? null : model?.approval,
+      };
     });
+  }
+
+  async nativeApproval(run: TemporalExecutionSummary): Promise<NativeApproval | null | undefined> {
+    if (run.status !== 'running' || !isModelLifecycle(run)) return undefined;
+    return this.holder.withSelfHeal(async (client) => {
+      const handle = client.workflow.getHandle(run.workflowId, run.runId);
+      const model = modelLifecycleState(await client.connection.withDeadline(Date.now() + 1500, () => handle.query('status')));
+      return model === null ? null : model.approval;
+    }).catch((error: unknown) => error instanceof WorkflowNotFoundError ? undefined : null);
+  }
+
+  async decideNativeApproval(workflowId: string, runId: string, decision: NativeApprovalDecision): Promise<NativeApprovalResult> {
+    return this.holder.withSelfHeal((client) => submitModelLifecycleDecision(client, workflowId, runId, decision));
   }
 
   async replyToNativeGreeting(workflowId: string, runId: string, reply: string): Promise<NativeGreetingReplyResult> {

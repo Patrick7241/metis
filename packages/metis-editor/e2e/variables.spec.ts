@@ -21,7 +21,7 @@
  * Chips are scoped to actual ancestors, and the inserted reference persists.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { login, setEditorValue, setEditorCursor, editorValue } from './helpers.js';
+import { login, setEditorValue, setEditorCursor, editorValue, editStep } from './helpers.js';
 
 const seed = (page: Page) =>
   page.evaluate(async () => {
@@ -62,8 +62,8 @@ test('clicking an upstream chip inserts its reference into the focused field', a
   await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
 
   // Configure the API step; the webhook's declared field is offered as a chip.
-  await page.locator('.metis-node').nth(1).click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').nth(1));
+  const inspector = page.locator('.modal-fullscreen');
   const palette = inspector.locator('.var-palette');
   await expect(palette).toContainText('body.firstName');
 
@@ -75,10 +75,10 @@ test('clicking an upstream chip inserts its reference into the focused field', a
   await expect(url).toHaveValue('https://api.test/users/{{hook.data.body.firstName}}');
 
   // It survives a save + reload (persisted into the node config).
-  await inspector.locator('.ins-foot .btn-primary').click();
+  await inspector.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
   await page.reload();
-  await page.locator('.metis-node').nth(1).click();
+  await editStep(page, page.locator('.metis-node').nth(1));
   await expect(inspector.locator('[data-field="url"] input')).toHaveValue(
     'https://api.test/users/{{hook.data.body.firstName}}',
   );
@@ -121,8 +121,8 @@ test('an api response mapping is authored with the picker and persists runnably'
   await page.goto(`http://127.0.0.1:4180/workflows/${created.id}/edit`);
 
   // On API End, author the mapped response by inserting the Start's field.
-  await page.locator('.metis-node', { hasText: 'API End' }).click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node', { hasText: 'API End' }));
+  const inspector = page.locator('.modal-fullscreen');
   await setEditorValue(page, 'responseMapping', '{"greeting":"Hello "}');
   // Cursor just before the closing quote+brace so the reference lands inside.
   // A contenteditable has no setSelectionRange, hence the helper.
@@ -133,7 +133,7 @@ test('an api response mapping is authored with the picker and persists runnably'
   );
 
   // Persist and prove the runnable reference survived the round-trip.
-  await inspector.locator('.ins-foot .btn-primary').click();
+  await inspector.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit/);
   const saved = await page.evaluate(async () => {
     const token = localStorage.getItem('metis-token');
@@ -170,8 +170,8 @@ test('the picker offers ancestors only, not sibling branches', async ({ page }) 
   await page.goto(`http://127.0.0.1:4180/workflows/${created.id}/edit`);
 
   // Configuring "Right call": it sees the webhook (its ancestor) but never "Left call".
-  await page.locator('.metis-node', { hasText: 'Right call' }).click();
-  const palette = page.locator('.inspector .var-palette');
+  await editStep(page, page.locator('.metis-node', { hasText: 'Right call' }));
+  const palette = page.locator('.modal-fullscreen .var-palette');
   await expect(palette).toContainText('Webhook');
   await expect(palette).not.toContainText('Left call');
 });

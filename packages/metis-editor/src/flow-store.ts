@@ -20,6 +20,7 @@
  * The canvas mirrors this store; it never owns state of its own.
  */
 import { create } from 'zustand';
+import type { Viewport } from '@xyflow/react';
 import { api, type CloudRouting, type NodePolicy, type WorkflowEdge, type WorkflowNode } from './api.js';
 
 export interface FlowState {
@@ -34,6 +35,8 @@ export interface FlowState {
   /** The workflow's "Allow cloud" toggle + consent stamp; rides every save. */
   cloudRouting?: CloudRouting;
   selectedNodeId?: string;
+  viewport?: Viewport;
+  lastRunId?: string;
   /** Bumped on every applyLayout so the canvas can re-fit after nodes settle. */
   layoutVersion: number;
   setName(name: string): void;
@@ -55,6 +58,8 @@ export interface FlowState {
   removeEdge(edgeId: string): void;
   removeNode(nodeId: string): void;
   select(nodeId?: string): void;
+  rememberViewport(viewport: Viewport): void;
+  rememberRun(executionId?: string): void;
   updateConfig(nodeId: string, config: Record<string, unknown>): void;
   /** Merge one config key, preserving every other (incl. out-of-schema) key. */
   updateConfigField(nodeId: string, key: string, value: unknown): void;
@@ -108,6 +113,9 @@ export const useFlow = create<FlowState>((set, get) => ({
       status: 'draft',
       cloudRouting: undefined,
       selectedNodeId: undefined,
+      viewport: undefined,
+      lastRunId: undefined,
+      layoutVersion: 0,
     });
   },
 
@@ -124,6 +132,9 @@ export const useFlow = create<FlowState>((set, get) => ({
       status: item.status ?? 'draft',
       cloudRouting: item.cloudRouting,
       selectedNodeId: undefined,
+      viewport: undefined,
+      lastRunId: undefined,
+      layoutVersion: 0,
     });
   },
 
@@ -194,7 +205,15 @@ export const useFlow = create<FlowState>((set, get) => ({
   },
 
   select(nodeId) {
-    set({ selectedNodeId: nodeId });
+    set((state) => state.selectedNodeId === nodeId ? state : { selectedNodeId: nodeId });
+  },
+
+  rememberViewport(viewport) {
+    set({ viewport });
+  },
+
+  rememberRun(executionId) {
+    set({ lastRunId: executionId });
   },
 
   updateConfig(nodeId, config) {

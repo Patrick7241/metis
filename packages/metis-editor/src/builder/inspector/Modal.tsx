@@ -30,6 +30,8 @@ export function Modal({
   onClose,
   children,
   wide,
+  fullscreen,
+  headerActions,
   dismissible = true,
 }: {
   title: string;
@@ -37,6 +39,8 @@ export function Modal({
   children: ReactNode;
   /** A code editor at 520px is not worth opening. */
   wide?: boolean;
+  fullscreen?: boolean;
+  headerActions?: ReactNode;
   dismissible?: boolean;
 }) {
   const { t } = useI18n();
@@ -50,11 +54,14 @@ export function Modal({
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     panel.current?.focus();
-    return () => opener?.focus?.();
+    return () => opener?.focus?.({ preventScroll: true });
   }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Only the top dialog handles Escape and Tab, including nested pickers.
+      const dialogs = document.querySelectorAll('.modal-overlay [aria-modal="true"]');
+      if (event.defaultPrevented || dialogs.item(dialogs.length - 1) !== panel.current) return;
       if (event.key === 'Escape') {
         if (dismissible) onClose();
         return;
@@ -62,13 +69,13 @@ export function Modal({
       if (event.key !== 'Tab' || !panel.current) return;
       // Trap. A dialog you can Tab out of leaves your focus somewhere you
       // cannot see, behind the overlay.
-      const focusable = panel.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
+      const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-child, [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -83,7 +90,7 @@ export function Modal({
   return createPortal(
     <div className="modal-overlay" onMouseDown={dismissible ? onClose : undefined}>
       <div
-        className={`modal${wide ? ' modal-wide' : ''}`}
+        className={`modal${wide || fullscreen ? ' modal-wide' : ''}${fullscreen ? ' modal-fullscreen' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -93,9 +100,14 @@ export function Modal({
       >
         <div className="modal-head">
           <h2 className="modal-title">{title}</h2>
-          <button type="button" className="modal-close" aria-label={t('Close')} onClick={onClose} disabled={!dismissible}>
-            <Icon name="x" />
-          </button>
+          <div className="modal-head-actions">
+            {headerActions}
+            {fullscreen ? <button type="button" className="btn" onClick={onClose} disabled={!dismissible}>
+              <Icon name="arrow-left" size={15} /> {t('Back to canvas')}
+            </button> : <button type="button" className="modal-close" aria-label={t('Close')} onClick={onClose} disabled={!dismissible}>
+              <Icon name="x" />
+            </button>}
+          </div>
         </div>
         <div className="modal-body">{children}</div>
       </div>

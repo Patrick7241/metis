@@ -113,8 +113,8 @@ test('translates node search, guides, settings and ports without rewriting store
   const node = page.locator('.metis-node[data-node-type="approval"]');
   await expect(node.locator('.fnode-name')).toHaveText('人工审批');
   await expect(node.locator('.fnode-port-label').first()).toHaveText('已批准');
-  await node.click();
-  const inspector = page.getByRole('complementary', { name: '步骤设置' });
+  await node.dblclick();
+  const inspector = page.locator('.modal-fullscreen');
   const title = inspector.getByLabel('审批事项');
   await title.fill('Refund {{step.data.id}}');
   await inspector.getByText('显示高级选项', { exact: true }).click();
@@ -124,11 +124,14 @@ test('translates node search, guides, settings and ports without rewriting store
   await inspector.getByRole('tab', { name: '指南' }).click();
   await expect(inspector.getByRole('heading', { name: '使用方法' })).toBeVisible();
   await expect(inspector.getByRole('tabpanel')).toContainText('不会默认通过');
+  await page.keyboard.press('Escape');
 
   await selectLanguage(page, 'English');
   await expect(node.locator('.fnode-name')).toHaveText('Approval');
+  await node.dblclick();
   const name = page.getByRole('textbox', { name: 'Step name' });
   await name.fill('Refund review');
+  await page.keyboard.press('Escape');
   await selectLanguage(page, '简体中文');
   await expect(node.locator('.fnode-name')).toHaveText('Refund review');
   const request = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/workflows' && req.method() === 'POST');

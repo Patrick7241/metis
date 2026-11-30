@@ -234,6 +234,8 @@ describe('native Temporal run management', () => {
     id === trace.workflowId && run === runId ? trace : undefined);
   const nativeRunAction = vi.fn<NonNullable<ExecutionPort['nativeRunAction']>>().mockResolvedValue('accepted');
   const replyToNativeGreeting = vi.fn<NonNullable<ExecutionPort['replyToNativeGreeting']>>().mockResolvedValue('submitted');
+  const nativeApproval = vi.fn<NonNullable<ExecutionPort['nativeApproval']>>().mockResolvedValue({ kind: 'model-lifecycle', model: 'demo' });
+  const decideNativeApproval = vi.fn<NonNullable<ExecutionPort['decideNativeApproval']>>().mockResolvedValue('submitted');
   let app: FastifyInstance;
   let admin: string;
   let viewer: string;
@@ -249,6 +251,8 @@ describe('native Temporal run management', () => {
       nativeRunTrace,
       nativeRunAction,
       replyToNativeGreeting,
+      nativeApproval,
+      decideNativeApproval,
       list: async () => [
         { workflowId: trace.workflowId, runId, type: trace.workflowType, status: 'running' as const },
         { workflowId: 'metis-run', runId, type: 'helixWorkflow', status: 'completed' as const },
@@ -358,5 +362,48 @@ describe('native Temporal run management', () => {
     replyToNativeGreeting.mockResolvedValueOnce('not_waiting').mockResolvedValueOnce('not_confirmed');
     expect((await replyToGreeting(admin, '你好')).statusCode).toBe(409);
     expect((await replyToGreeting(admin, '你好')).statusCode).toBe(504);
+  });
+
+  const decide = (token?: string, payload: object = { decision: 'approved' }, id = trace.workflowId, run = runId) => app.inject({
+    method: 'POST', url: `/api/executions/temporal/${id}/${run}/approval-decision`, headers: headers(token), payload,
+  });
+
+  it('looks up native approval facts only on an admin’s opt-in list request', async () => {
+    nativeApproval.mockClear();
+    const list = (token: string, optIn: boolean) => app.inject({
+      url: `/api/executions/temporal${optIn ? '?includeNativeApprovals=true' : ''}`, headers: headers(token),
+    });
+    expect((await list(admin, false)).json().items[0]).not.toHaveProperty('nativeApproval');
+    expect((await list(editor, true)).json().items[0]).not.toHaveProperty('nativeApproval');
+    expect(nativeApproval).not.toHaveBeenCalled();
+    expect((await list(admin, true)).json().items[0]).toMatchObject({
+      source: 'native', nativeApproval: { kind: 'model-lifecycle', model: 'demo' },
+    });
+    expect(nativeApproval.mock.calls).toEqual([[expect.objectContaining({ workflowId: trace.workflowId, runId })]]);
+  });
+
+  it('only forwards validated admin decisions to an exact, native run and audits the submission', async () => {
+    decideNativeApproval.mockClear();
+    expect((await decide()).statusCode).toBe(401);
+    expect((await decide(editor)).statusCode).toBe(403);
+    expect((await decide(admin, { decision: 'rejected', reason: '  ' })).statusCode).toBe(400);
+    expect((await decide(admin, { decision: 'approved', signal: 'other' })).statusCode).toBe(400);
+    expect((await decide(admin, { decision: 'approved' }, trace.workflowId, 'latest')).statusCode).toBe(400);
+    expect((await decide(admin, { decision: 'approved' }, 'metis-run')).statusCode).toBe(404);
+    expect(decideNativeApproval).not.toHaveBeenCalled();
+    const response = await decide(admin, { decision: 'rejected', reason: '  Needs review  ' });
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual({ workflowId: trace.workflowId, runId, status: 'submitted' });
+    expect(decideNativeApproval).toHaveBeenCalledWith(trace.workflowId, runId, 'rejected');
+    expect(await audit.list('t1', { action: 'native_execution.approval_submitted' })).toMatchObject([
+      { actor: 'owner', entityId: trace.workflowId, detail: { runId, decision: 'rejected', reason: 'Needs review' } },
+    ]);
+  });
+
+  it('does not acknowledge a missing, advanced, or unreadable approval as submitted', async () => {
+    decideNativeApproval.mockResolvedValueOnce('not_found').mockResolvedValueOnce('not_waiting').mockResolvedValueOnce('unavailable');
+    expect((await decide(admin)).statusCode).toBe(404);
+    expect((await decide(admin)).statusCode).toBe(409);
+    expect((await decide(admin)).statusCode).toBe(503);
   });
 });

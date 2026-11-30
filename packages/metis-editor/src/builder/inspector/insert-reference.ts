@@ -23,6 +23,8 @@
  * path. ponytail: one helper, zero changes to the field components.
  */
 
+export const REFERENCE_DRAG_TYPE = 'application/x-metis-reference';
+
 /** Splice `text` into `value` between start and end, returning value + caret. */
 export function computeInsertion(
   value: string,
@@ -53,7 +55,8 @@ export function isReferenceTarget(
   // Key inputs and the non-config text areas take names/notes, not references.
   // The logic node's field is a ctx.input path, not a {{node}} reference.
   if (field.classList.contains('kv-key') || field.classList.contains('logic-field')) return false;
-  if (field.id === 'sample-req-input' || field.id === 'details-notes' || field.id === 'details-tags') {
+  if (field.readOnly || field.disabled || field.closest('[data-no-reference]') ||
+    field.id === 'sample-req-input' || field.id === 'details-notes' || field.id === 'details-tags') {
     return false;
   }
   return true;
@@ -74,7 +77,8 @@ export function insertAtCursor(el: HTMLInputElement | HTMLTextAreaElement, text:
   setNativeValue(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.focus();
-  el.setSelectionRange(caret, caret);
+  // URL inputs expose no caret API in browsers, even though they accept text.
+  if (el.selectionStart !== null) el.setSelectionRange(caret, caret);
 }
 
 /**
@@ -92,7 +96,7 @@ export function insertAtCursor(el: HTMLInputElement | HTMLTextAreaElement, text:
  * remembered element to sit inside `.setup-panel`, and a portalled modal does
  * not. A registered handle does not care where the editor is rendered.
  */
-type InsertHandle = (text: string) => void;
+export type InsertHandle = (text: string) => void;
 
 let handle: InsertHandle | undefined;
 

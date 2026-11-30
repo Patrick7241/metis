@@ -24,6 +24,7 @@
 import { useState } from 'react';
 import type { CatalogueEntry, JsonSchema, WorkflowNode } from '../../api.js';
 import { useI18n } from '../../i18n.js';
+import { useFlow } from '../../flow-store.js';
 
 /** A reference token that copies itself to the clipboard when clicked. */
 function RefChip({ token, label, type }: { token: string; label: string; type?: string }) {
@@ -99,4 +100,23 @@ export function OutputsPanel({
       ))}
     </div>
   );
+}
+
+/** Free-form notes and tags for the step, persisted with the workflow. */
+export function DetailsSection({ node }: { node: WorkflowNode }) {
+  const { t } = useI18n();
+  const flow = useFlow();
+  const tags = Array.isArray(node.data.metadata?.tags) ? (node.data.metadata.tags as string[]) : [];
+  return <div className="ins-region">
+    <div className="field">
+      <label htmlFor="details-notes">{t('Notes')}</label>
+      <textarea id="details-notes" rows={3} value={node.data.description ?? ''} placeholder={t('What this step is for')}
+        onChange={(event) => flow.updateDescription(node.id, event.target.value)} />
+    </div>
+    <div className="field">
+      <label htmlFor="details-tags">{t('Tags')}</label>
+      <input id="details-tags" value={tags.join(', ')} placeholder={t('comma, separated')}
+        onChange={(event) => flow.updateMetadata(node.id, { tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} />
+    </div>
+  </div>;
 }

@@ -74,32 +74,7 @@ export interface WorkflowItem {
   cloudRouting?: CloudRouting;
 }
 
-/** One execution as Temporal's visibility API reports it (the UI view). */
-export interface TemporalExecution {
-  workflowId: string;
-  runId: string;
-  type: string;
-  status: string;
-  startTime?: string;
-  closeTime?: string;
-  historyLength?: number;
-  taskQueue?: string;
-  source?: 'metis' | 'native';
-  temporalStatus?: string;
-  metisActionsAvailable?: boolean;
-  /** The METIS workflow this run belongs to (name + id), when known. */
-  workflowName?: string;
-  metisWorkflowId?: string;
-  /** Which definition version this run executed. */
-  definitionVersion?: number;
-  definitionChangeset?: number;
-  /** Whereabouts for running executions: parked or actively at a step. */
-  runState?: 'waiting' | 'running';
-  waitingOn?: WaitingOn;
-  atNode?: string;
-  nativeTraceAvailable?: boolean;
-  nativeActionsAvailable?: boolean;
-}
+export type { TemporalExecution } from './runs/temporal-api.js';
 
 /** What a parked run waits for. `details` is whatever the step that parked
  *  put there: for an approval, the request a reviewer decides on. */

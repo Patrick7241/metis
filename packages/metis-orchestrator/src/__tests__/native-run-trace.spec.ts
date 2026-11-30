@@ -16,7 +16,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { projectNativeRunSteps, readModelLifecycleStep, readNativeRunHistory, type HistoryEvent } from '../native-run-trace.js';
+import { modelLifecycleState } from '../native-model-approval.js';
+import { projectNativeRunSteps, readNativeRunHistory, type HistoryEvent } from '../native-run-trace.js';
 import { TemporalExecutionAdapter } from '../temporal-execution-adapter.js';
 
 type EventId = NonNullable<HistoryEvent['eventId']>;
@@ -105,22 +106,71 @@ describe('native run history', () => {
 });
 
 describe('local ModelLifecycle status', () => {
-  const model = { type: 'ModelLifecycle', taskQueue: 'model-lifecycle-demo', status: { name: 'RUNNING' } };
+  const workflowId = 'demo';
+  const runId = '8c4502ce-9dd9-4c67-8812-f0cc4f036add';
+  const model = { type: 'ModelLifecycle', taskQueue: 'model-lifecycle-demo', status: { name: 'RUNNING' }, runId };
+  const visibilityRow = { ...model, workflowId, status: 'running' as const };
+  const waiting = {
+    stage: 'awaiting_approval', model: ' demo ', revision: 'v2', details: 'not returned',
+    history: [{ stage: 'awaiting_approval', at: '2026-11-27T06:32:00+00:00', message: 'not returned' }],
+  };
 
-  it('adds a waiting step from the workflow-provided stage, not its query data', async () => {
-    const query = async () => ({ stage: 'awaiting_approval', details: 'not returned' });
-    expect(await readModelLifecycleStep(model, query)).toEqual({
-      id: 'business-approval', label: 'Waiting for approval', state: 'waiting', kind: 'business',
+  function adapterFor(description = model) {
+    const query = vi.fn<() => Promise<unknown>>().mockResolvedValue(waiting);
+    const signal = vi.fn(async () => undefined);
+    const getHandle = vi.fn(() => ({ describe: async () => description, query, signal }));
+    const client = {
+      connection: { withDeadline: (_deadline: number, call: () => Promise<unknown>) => call() },
+      workflow: { getHandle, options: { namespace: 'test-ns' } },
+    } as unknown as Client;
+    return { adapter: new TemporalExecutionAdapter({ client }), query, signal, getHandle };
+  }
+
+  it('projects only display facts from the explicit approval stage', () => {
+    expect(modelLifecycleState(waiting)).toEqual({
+      step: { id: 'business-approval', label: 'Waiting for approval', state: 'waiting', kind: 'business' },
+      approval: { kind: 'model-lifecycle', model: 'demo', revision: 'v2', waitingSince: '2026-11-27T06:32:00.000Z' },
     });
+    expect(modelLifecycleState({ stage: 'awaiting_offline_confirmation' })).toMatchObject({ step: { id: 'business-offline' } });
+    expect(modelLifecycleState({ stage: 'validating' })).toEqual({});
+    expect(modelLifecycleState({ stage: 'unexpected' })).toBeNull();
   });
 
-  it('does not query arbitrary or closed workflows, or guess at an unknown stage', async () => {
-    const query = vi.fn(async () => ({ stage: 'validating' }));
-    expect(await readModelLifecycleStep({ ...model, type: 'Other' }, query)).toBeUndefined();
-    expect(await readModelLifecycleStep({ ...model, taskQueue: 'Other' }, query)).toBeUndefined();
-    expect(await readModelLifecycleStep({ ...model, status: { name: 'COMPLETED' } }, query)).toBeUndefined();
+  it('queries only a known, running visibility row and distinguishes query failure from progression', async () => {
+    const { adapter, query, getHandle } = adapterFor();
+    expect(await adapter.nativeApproval({ ...visibilityRow, type: 'Other' })).toBeUndefined();
+    expect(await adapter.nativeApproval({ ...visibilityRow, taskQueue: 'Other' })).toBeUndefined();
+    expect(await adapter.nativeApproval({ ...visibilityRow, status: 'completed' })).toBeUndefined();
     expect(query).not.toHaveBeenCalled();
-    expect(await readModelLifecycleStep(model, query)).toBeUndefined();
+    expect(await adapter.nativeApproval(visibilityRow)).toEqual(modelLifecycleState(waiting)?.approval);
+    expect(getHandle).toHaveBeenLastCalledWith(workflowId, runId);
+    query.mockRejectedValueOnce(new Error('no worker')).mockResolvedValueOnce({ stage: 'canary_testing' });
+    expect(await adapter.nativeApproval(visibilityRow)).toBeNull();
+    expect(await adapter.nativeApproval(visibilityRow)).toBeUndefined();
+  });
+
+  it.each([['approved', 'approve'], ['rejected', 'reject']] as const)('sends %s as a parameterless signal on the exact run', async (decision, signalName) => {
+    const { adapter, getHandle, signal } = adapterFor();
+    expect(await adapter.decideNativeApproval(workflowId, runId, decision)).toBe('submitted');
+    expect(getHandle.mock.calls).toEqual([[workflowId, runId]]);
+    expect(signal.mock.calls).toEqual([[signalName]]);
+  });
+
+  it('does not signal a different, unsupported, closed, advanced, or unreadable run', async () => {
+    for (const description of [{ ...model, runId: 'newer' }, { ...model, type: 'Other' }, { ...model, taskQueue: 'Other' }]) {
+      const { adapter, query, signal } = adapterFor(description);
+      expect(await adapter.decideNativeApproval(workflowId, runId, 'approved')).toBe('not_found');
+      expect(query).not.toHaveBeenCalled();
+      expect(signal).not.toHaveBeenCalled();
+    }
+    const closed = adapterFor({ ...model, status: { name: 'COMPLETED' } });
+    expect(await closed.adapter.decideNativeApproval(workflowId, runId, 'approved')).toBe('not_waiting');
+    expect(closed.signal).not.toHaveBeenCalled();
+    const { adapter, query, signal } = adapterFor();
+    query.mockResolvedValueOnce({ stage: 'awaiting_offline_confirmation' }).mockRejectedValueOnce(new Error('no worker'));
+    expect(await adapter.decideNativeApproval(workflowId, runId, 'approved')).toBe('not_waiting');
+    expect(await adapter.decideNativeApproval(workflowId, runId, 'approved')).toBe('unavailable');
+    expect(signal).not.toHaveBeenCalled();
   });
 });
 

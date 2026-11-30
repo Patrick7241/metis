@@ -16,7 +16,7 @@
 
 /**
  * The full-run harness: a real Metis runtime (Temporal dev server plus
- * worker) behind the control server on 4181, so the browser e2e can
+ * worker) behind its own control server on 4191, so the browser e2e can
  * build a workflow, run it and see it complete for real.
  */
 import { mkdtempSync } from 'node:fs';
@@ -41,11 +41,11 @@ const runtime = new MetisRuntime({
 
 await runtime.start();
 const app = await buildControlServer({ runtime });
-await app.listen({ port: 4181, host: '127.0.0.1' });
+await app.listen({ port: 4191, host: '127.0.0.1' });
 // AFTER listen, and easy to forget: the run-status socket moved out of
 // buildControlServer so it could attach to every loopback binding, which only
 // exist once the server is listening. Without this the editor connects to
 // nothing and every live update in this suite waits for ever - which is exactly
 // what happened, because e2e:full is not in CI and rotted unnoticed.
 await attachRealtime(app, runtime);
-process.stdout.write('metis full-run control plane ready on 4181\n');
+process.stdout.write('metis full-run control plane ready on 4191\n');

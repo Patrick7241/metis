@@ -24,6 +24,63 @@
 import { test, expect } from '@playwright/test';
 import { login, selectLanguage } from './helpers.js';
 
+for (const entry of ['queue', 'run'] as const) {
+  test(`a native approval can be submitted from the ${entry} and waits for Temporal confirmation`, async ({ page }) => {
+    const workflowId = 'native-model-review';
+    const runId = '01a21bb3-8af0-7e29-9628-e28bb72ff742';
+    const runPath = `/operate/temporal/${workflowId}/${runId}`;
+    const apiPath = `/api/executions/temporal/${workflowId}/${runId}`;
+    const approval = { kind: 'model-lifecycle', model: 'demo-model', revision: 'v4' };
+    let sent: unknown;
+    let applied = false;
+    const currentApproval = () => {
+      if (applied) return undefined;
+      return sent ? null : approval;
+    };
+    await login(page);
+    await page.route('**/api/executions/temporal?**', (route) => {
+      expect(new URL(route.request().url()).searchParams.get('includeNativeApprovals')).toBe('true');
+      return route.fulfill({ json: { items: [{
+        workflowId, runId, type: 'ModelLifecycle', status: 'running', source: 'native',
+        nativeApproval: currentApproval(),
+      }] } });
+    });
+    await page.route(`**${apiPath}/trace`, (route) => route.fulfill({ json: {
+      workflowId, runId, status: 'RUNNING', workflowType: 'ModelLifecycle', truncated: false,
+      nativeApproval: currentApproval(),
+      steps: applied ? [] : [{ id: 'business-approval', label: 'Waiting for approval', kind: 'business', state: 'waiting' }],
+    } }));
+    await page.route(`**${apiPath}/approval-decision`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      sent = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { workflowId, runId, status: 'submitted' } });
+    });
+
+    await page.goto(`http://127.0.0.1:4180${entry === 'queue' ? '/reviews' : runPath}`);
+    const item = entry === 'queue'
+      ? page.getByRole('row').filter({ hasText: workflowId })
+      : page.getByRole('region', { name: 'Model configuration approval' });
+    await expect(item).toContainText('demo-model');
+    if (entry === 'queue') await expect(item.getByRole('link', { name: workflowId })).toHaveAttribute('href', runPath);
+    const choice = entry === 'queue' ? 'Reject' : 'Approve';
+    await item.getByRole('button', { name: choice, exact: true }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toContainText('v4');
+    if (entry === 'queue') {
+      await expect(modal.getByRole('button', { name: choice })).toBeDisabled();
+      await modal.locator('#decision-reason').fill('Please revisit the configuration');
+    }
+    await modal.getByRole('button', { name: choice }).click();
+    await expect(item).toContainText('Waiting for workflow confirmation');
+    expect(sent).toEqual(entry === 'queue'
+      ? { decision: 'rejected', reason: 'Please revisit the configuration' }
+      : { decision: 'approved', reason: '' });
+    applied = true;
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(item).toHaveCount(0);
+  });
+}
+
 test('the queue shows the parked approval with the facts it turns on', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/reviews');
@@ -148,6 +205,16 @@ test('older decisions remain readable on mobile after reload, and link back from
   await page.reload();
   const history = page.getByRole('region', { name: '审批历史' });
   const row = history.getByRole('row', { name: /Refund order 3920/ });
+  const earlier = history.getByRole('button', { name: '加载更早的运行' });
+  const findDecision = async () => {
+    // The shared fixture can have acquired newer runs since it was seeded.
+    for (let index = 0; index < 10; index++) {
+      await expect(row.or(earlier).first()).toBeVisible();
+      if (await row.isVisible()) return;
+      await earlier.click();
+    }
+  };
+  await findDecision();
   await expect(row).toContainText('已拒绝');
   await expect(row).toContainText('Duplicate claim');
   await expect(row).toContainText('jeremy');
@@ -156,5 +223,6 @@ test('older decisions remain readable on mobile after reload, and link back from
   await row.getByRole('link').click();
   await expect(page).toHaveURL(/exec_seeded_reviewed$/);
   await page.getByRole('link', { name: '返回审批' }).click();
-  await expect(history.getByRole('row', { name: /Refund order 3920/ })).toBeVisible();
+  await findDecision();
+  await expect(row).toBeVisible();
 });

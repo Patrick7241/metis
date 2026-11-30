@@ -268,7 +268,10 @@ From **Operate**, admins can request cancellation or terminate an open native
 run after confirmation. Both controls target one Workflow ID and Run ID and
 record the request in the Metis audit trail. Cancellation lets the workflow
 handle the request; termination stops it without cleanup. The canvas itself
-has no controls to change the run or approve a workflow's business decision.
+remains read-only. The `ModelLifecycle` demo has an explicitly integrated
+approval: admins can approve or reject from Reviews or the run's approval
+panel. Metis audits the submission, and the inbox continues showing the item
+until Temporal reports that it is no longer waiting for that decision.
 Native reset, native schedule administration and cluster or namespace
 administration are not part of these controls.
 

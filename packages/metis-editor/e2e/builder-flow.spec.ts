@@ -20,7 +20,7 @@
  * chip, and the builder carries its own light/dark toggle.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, closeStep, editStep } from './helpers.js';
 
 const seedWorkflow = (page: Page) =>
   page.evaluate(async () => {
@@ -170,4 +170,156 @@ test('the mobile builder keeps its actions in view and removes the first-step hi
     await expect(page.getByRole('button', { name: action, exact: true })).toBeInViewport({ ratio: 1 });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('editing, switching nodes and saving do not move the canvas', async ({ page }) => {
+  await login(page);
+  const { id } = await seedWorkflow(page);
+  await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
+  const canvas = page.locator('.builder-canvas');
+  const nodes = canvas.locator('.metis-node');
+  await expect(nodes).toHaveCount(2);
+  await expect(nodes.last()).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const [bounds, first, last] = await Promise.all([canvas.boundingBox(), nodes.first().boundingBox(), nodes.last().boundingBox()]);
+    return bounds && first && last ? Math.abs((first.x + last.x + last.width) / 2 - (bounds.x + bounds.width / 2)) : Infinity;
+  }).toBeLessThan(4);
+  const viewport = canvas.locator('.react-flow__viewport');
+  const position = () => viewport.evaluate((el) => ({
+    top: el.closest('.builder-canvas')?.getBoundingClientRect().top,
+    transform: (el as HTMLElement).style.transform,
+  }));
+  const original = await position();
+  await nodes.first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(nodes.first()).toHaveClass(/selected/);
+  await nodes.first().getByRole('button', { name: 'Edit step' }).click();
+  await expect(page.getByRole('textbox', { name: 'Step name' })).toHaveValue('Hook');
+  await editStep(page, nodes.last());
+  await expect(page.getByRole('textbox', { name: 'Data in' })).toBeVisible();
+  // An editor control can hold focus while a canvas node is still selected.
+  await page.getByRole('tab', { name: 'Parameters' }).press('Delete');
+  await expect(nodes).toHaveCount(2);
+  await closeStep(page);
+  await page.getByRole('textbox', { name: 'Workflow name' }).fill('Stable while editing');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  expect(await position()).toEqual(original);
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.locator('.saved-hint')).toBeVisible();
+  expect(await position()).toEqual(original);
+  await editStep(page, nodes.last());
+  await expect(page.getByRole('textbox', { name: 'Data in' })).toBeVisible();
+});
+
+test('a declared signal field can be mapped, sent and inspected from the builder', async ({ page }) => {
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await addStep(page, /^Signal/);
+  const signal = page.locator('.metis-node[data-node-type="signal"]');
+  const inspector = await editStep(page, signal);
+  await inspector.locator('[data-field="signalType"] input').fill('say-hello');
+  await inspector.getByLabel('Example signal (JSON)').fill('{"text":"你好"}');
+  await inspector.getByRole('button', { name: 'Use these fields' }).click();
+  await closeStep(page);
+
+  await signal.getByRole('button', { name: 'Add a step after this one' }).click();
+  const library = page.locator('.library');
+  await library.getByLabel('Find a step').fill('Code');
+  await library.getByRole('button', { name: /^Code\b/ }).first().click();
+  const code = page.locator('.metis-node[data-node-type="code"]');
+  await code.dblclick();
+  const details = page.getByRole('dialog', { name: 'Code' });
+  const mapped = details.getByRole('textbox', { name: 'Data in' });
+  await details.getByRole('button', { name: /insert .* text$/i }).dragTo(mapped);
+  await expect(mapped).toHaveValue(/^\{\{node-[\da-f-]+\.data\.text\}\}$/);
+  await details.getByRole('button', { name: 'Back to canvas' }).click();
+
+  let definition: { nodes: { id: string; type: string }[] };
+  const executionId = 'exec_inline_signal_test';
+  let submitted = false;
+  await page.route('**/api/executions', async (route) => {
+    definition = route.request().postDataJSON().definition;
+    await route.fulfill({ status: 202, json: { executionId } });
+  });
+  await page.route(`**/api/executions/${executionId}`, (route) => {
+    const signalId = definition.nodes.find((node) => node.type === 'signal')!.id;
+    const codeId = definition.nodes.find((node) => node.type === 'code')!.id;
+    return route.fulfill({ json: { meta: { executionId, status: submitted ? 'completed' : 'running' }, logs: submitted
+      ? [{ nodeId: signalId, nodeType: 'signal', event: 'workflow.node.completed', output: { text: '你好', metadata: { language: 'zh' } }, sequence: 12 },
+        { nodeId: codeId, nodeType: 'code', event: 'workflow.node.completed', outcome: 'completed', output: { message: '你好hello!' }, sequence: 22 }]
+      : [{ nodeId: signalId, nodeType: 'signal', event: 'workflow.node.waiting', signalType: 'say-hello', sequence: 10 }] } });
+  });
+  await page.route(`**/api/executions/${executionId}/signal`, async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ signalType: 'say-hello', signalParams: { text: '你好' } });
+    submitted = true;
+    await route.fulfill({ status: 202, json: { ok: true } });
+  });
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit$/);
+  const run = page.getByRole('region', { name: 'Run data' });
+  await run.getByRole('textbox', { name: 'Text to send' }).fill('你好');
+  await run.getByRole('button', { name: 'Run data' }).click();
+  await expect(run.getByRole('textbox', { name: 'Text to send' })).toBeHidden();
+  await run.getByRole('button', { name: 'Run data' }).click();
+  await expect(run.getByRole('textbox', { name: 'Text to send' })).toHaveValue('你好');
+  await run.getByRole('button', { name: 'Send signal' }).click();
+  await expect(run).toContainText('你好hello!');
+  await run.getByRole('button', { name: 'Edit step' }).click();
+  await expect(page).toHaveURL(/\/workflows\/wf_[^/]+\/edit$/);
+  await expect(mapped).toHaveValue(/^\{\{node-[\da-f-]+\.data\.text\}\}$/);
+  const nodeOutput = details.getByRole('region', { name: 'Node output' });
+  await expect(nodeOutput).toContainText('你好hello!');
+  await expect(details.getByRole('textbox', { name: 'Sample input JSON' })).toHaveValue('"你好"');
+  const discovered = details.getByRole('button', { name: /insert .* metadata\.language$/i });
+  await expect(discovered).toContainText('"zh"');
+  await mapped.fill('');
+  await discovered.click();
+  await expect(mapped).toHaveValue(/^\{\{node-[\da-f-]+\.data\.metadata\.language\}\}$/);
+  await expect(details.getByRole('textbox', { name: 'Sample input JSON' })).toHaveValue('"zh"');
+});
+
+test('a parked run accepts typed signal fields and previews a row result as a table', async ({ page }) => {
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await addStep(page, /^Signal/);
+  const config = await editStep(page);
+  await config.locator('[data-field="signalType"] input').fill('review');
+  await config.getByLabel('Example signal (JSON)').fill('{"count": 2, "approved": false}');
+  await config.getByRole('button', { name: 'Use these fields' }).click();
+  await closeStep(page);
+
+  const executionId = 'exec_typed_signal';
+  let signalId: string;
+  let submitted = false;
+  await page.route('**/api/executions', (route) => {
+    signalId = route.request().postDataJSON().definition.nodes[0].id;
+    return route.fulfill({ status: 202, json: { executionId } });
+  });
+  await page.route(`**/api/executions/${executionId}`, (route) => route.fulfill({ json: {
+    meta: { executionId, status: submitted ? 'completed' : 'running' },
+    logs: submitted ? [{ nodeId: signalId, nodeType: 'signal', outcome: 'completed', output: [{ count: 0, approved: true }] }]
+      : [{ nodeId: signalId, nodeType: 'signal', event: 'workflow.node.waiting', signalType: 'review', sequence: 1 }],
+  } }));
+  await page.route(`**/api/executions/${executionId}/signal`, (route) => {
+    expect(route.request().postDataJSON()).toEqual({ signalType: 'review', signalParams: { count: 0, approved: true } });
+    submitted = true;
+    return route.fulfill({ status: 202, json: { ok: true } });
+  });
+
+  await page.getByRole('button', { name: 'Run', exact: true }).press('Control+Enter');
+  const run = page.getByRole('region', { name: 'Run data' });
+  await run.getByRole('button', { name: 'Send signal' }).click();
+  await expect(run.getByRole('spinbutton', { name: 'count' })).toHaveAttribute('aria-invalid', 'true');
+  await run.getByRole('spinbutton', { name: 'count' }).fill('0');
+  await run.getByRole('combobox', { name: 'approved' }).selectOption('true');
+  await run.getByRole('button', { name: 'Edit JSON' }).click();
+  await expect(run.getByLabel('Signal payload (JSON)')).toHaveValue(JSON.stringify({ count: 0, approved: true }, null, 2));
+  await run.getByRole('button', { name: 'Use fields' }).click();
+  await run.getByRole('button', { name: 'Send signal' }).click();
+  await run.getByRole('button', { name: 'Table', exact: true }).click();
+  const table = run.getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveText(['count', 'approved']);
+  await expect(table.getByRole('cell')).toHaveText(['0', 'true']);
+  await run.getByRole('button', { name: 'JSON', exact: true }).click();
+  await expect(run.locator('.test-output')).toContainText('"approved": true');
 });

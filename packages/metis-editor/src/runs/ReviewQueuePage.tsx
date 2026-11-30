@@ -25,14 +25,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { api, type TemporalExecution } from '../api.js';
+import { api, ApiError, type TemporalExecution } from '../api.js';
 import { toast } from '../toast-store.js';
 import { Icon } from '../ui/Icon.js';
 import { timeAgo, timeUntil } from './format.js';
 import { mayDecide, reviewKey, reviewQueue, type ReviewItem } from './review-queue.js';
 import { DecisionModal } from './DecisionModal.js';
 import { ReviewHistory, reviewHistoryUrl } from './ReviewHistory.js';
-import { listTemporalExecutions } from './temporal-api.js';
+import { decideNativeApproval, listTemporalExecutions, nativeRunHref } from './temporal-api.js';
 import { useI18n } from '../i18n.js';
 import { ConsoleHeader } from '../ui/ConsoleHeader.js';
 
@@ -41,6 +41,21 @@ const CONFIRM_POLL_MS = 1200;
 const CONFIRM_WINDOW_MS = 12000;
 const MAX_REVIEW_PAGES = 10;
 type Decision = 'approved' | 'rejected';
+
+function reviewRunHref(item: ReviewItem) {
+  return item.native
+    ? nativeRunHref(item.executionId, item.runId)
+    : `/executions/${encodeURIComponent(item.executionId)}`;
+}
+
+function includeReviewRows(results: Map<string, TemporalExecution>, rows: TemporalExecution[]) {
+  for (const row of rows) {
+    if (row.metisWorkflowId) results.set(row.workflowId, row);
+    else if (row.source === 'native' && row.nativeApproval !== undefined) {
+      results.set(JSON.stringify([row.workflowId, row.runId]), row);
+    }
+  }
+}
 
 /** The empty state. It used to pitch an upgrade when the sign-off gate was the
  *  paid capability; the gate is part of the product now, so an empty queue
@@ -54,7 +69,7 @@ function EmptyQueue() {
       </div>
       <h2>{t('Nothing to review')}</h2>
       <p>
-        {t('When a run reaches an approval step it parks here with everything you need to decide.')}
+        {t('When a Metis approval or a connected native approval is waiting, you can decide here.')}
       </p>
       {/* An empty queue and a broken page look identical, and a tester read this
           one as broken. Saying what has to happen first is the difference. */}
@@ -82,6 +97,7 @@ function PendingApprovalActions({ item, role, submitted, busy, onDecision }: {
 }) {
   const { t } = useI18n();
   if (submitted) return <span className="status status-waiting" role="status">{t('Waiting for workflow confirmation')}</span>;
+  if (item.unavailable) return <span className="runs-sub">{t('Could not check the native approval. Will retry.')}</span>;
   const allowed = mayDecide(item, role);
   const requiredRole = t(item.approverRole?.toLowerCase() === 'editor'
     ? 'An editor or admin must decide' : 'An admin must decide');
@@ -147,7 +163,8 @@ function PendingApprovalTable({ items, role, submitted, waitingCount, busy, onDe
                     {item.refused && <span className="runs-sub">{item.refused}</span>}
                   </td>
                   <td className="review-run">
-                    <Link to={`/executions/${encodeURIComponent(item.executionId)}`} state={{ from: '/reviews' }}>{item.workflowName}</Link>
+                    <Link to={reviewRunHref(item)} state={{ from: '/reviews' }}>{item.workflowName}</Link>
+                    {item.native && <span className="runs-sub">{t('Native Temporal')}</span>}
                     <span className="runs-sub mono">{item.executionId}</span>
                   </td>
                   <td className="review-wait" title={item.waitingSince}>
@@ -196,6 +213,8 @@ export function ReviewQueuePage() {
   const sending = useRef(false);
   const [error, setError] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [nativeStatusUnavailable, setNativeStatusUnavailable] = useState(false);
+  const previousItems = useRef<ReviewItem[]>([]);
   const [submitted, setSubmitted] = useState<ReadonlySet<string>>(new Set());
   const [lastSubmission, setLastSubmission] = useState<{ item: ReviewItem; at: number }>();
   const [decisionError, setDecisionError] = useState(false);
@@ -216,15 +235,18 @@ export function ReviewQueuePage() {
       const seen = new Set<string>();
       let cursor: string | undefined;
       for (let index = 0; index < MAX_REVIEW_PAGES; index++) {
-        const page = await listTemporalExecutions({ status: 'Running', cursor });
+        const page = await listTemporalExecutions({ status: 'Running', cursor, includeNativeApprovals: true });
         if (attempt !== request.current) return;
-        for (const row of page.items) if (row.metisWorkflowId) results.set(row.workflowId, row);
+        includeReviewRows(results, page.items);
         cursor = page.cursor;
         if (!cursor || seen.has(cursor)) break;
         seen.add(cursor);
       }
       setHasMore(!!cursor);
-      const queue = reviewQueue([...results.values()]);
+      const rows = [...results.values()];
+      setNativeStatusUnavailable(rows.some((row) => row.nativeApproval === null));
+      const queue = reviewQueue(rows, t, previousItems.current);
+      previousItems.current = queue;
       const keys = new Set(queue.map(reviewKey));
       setItems(queue);
       setSubmitted((current) => {
@@ -237,7 +259,7 @@ export function ReviewQueuePage() {
     } finally {
       if (attempt === request.current) setLoaded(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -278,34 +300,36 @@ export function ReviewQueuePage() {
 
   const decide = async (item: ReviewItem, decision: Decision, reason: string) => {
     const key = reviewKey(item);
-    if (sending.current || submitted.has(key) || !items.some((row) => reviewKey(row) === key)) return;
+    if (sending.current || submitted.has(key) || !items.some((row) => reviewKey(row) === key && !row.unavailable)) return;
     sending.current = true;
     setBusy(true);
     setDecisionError(false);
     try {
       // The approver is NOT sent from here: the server stamps the session on
       // the signal, so the run's audit line cannot be dressed up by a client.
-      await api.signalExecution(item.executionId, item.signalType, { decision, reason });
+      if (item.native) await decideNativeApproval(item.executionId, item.runId, decision, reason);
+      else await api.signalExecution(item.executionId, item.signalType, { decision, reason });
       setSubmitted((current) => new Set([...current, key]));
       setLastSubmission({ item, at: Date.now() });
       setPending(undefined);
       toast.success(t('Decision submitted'));
       void load();
-    } catch {
+    } catch (err: unknown) {
       setDecisionError(true);
+      if (item.native && err instanceof ApiError && [404, 409].includes(err.status)) void load();
     } finally {
       sending.current = false;
       setBusy(false);
     }
   };
 
-  const waitingCount = items.filter((item) => !submitted.has(reviewKey(item))).length;
+  const waitingCount = items.filter((item) => item.native || !submitted.has(reviewKey(item))).length;
   const lastChecking = !!lastSubmission && submitted.has(reviewKey(lastSubmission.item));
 
   return (
     <main className="shell-main review-page console-page" aria-label={t('Reviews')}>
       <ConsoleHeader area={t('Operations')} icon="stamp" title={t('Reviews')}
-        description={t('Review requests from Metis Approval steps and see the decisions recorded by your workflows.')}>
+        description={t('Review requests from Metis workflows and supported native Temporal runs.')}>
         <Link to="/operate?status=Running" className="btn">{t('Run explorer')} <Icon name="chevron" size={14} /></Link>
         <button type="button" className="btn" onClick={history ? () => setHistoryRefresh((key) => key + 1) : () => void load()}>
           <Icon name="refresh" size={14} /> {t('Refresh')}
@@ -319,17 +343,20 @@ export function ReviewQueuePage() {
           key={historyRun ?? ''}
           executionId={historyRun}
           refreshing={`${historyRefresh}:${checking}:${lastChecking}`}
-          awaiting={lastChecking && historyRun === lastSubmission?.item.executionId}
+          awaiting={lastChecking && !lastSubmission?.item.native && historyRun === lastSubmission?.item.executionId}
         />
       ) : (
         <>
           {lastSubmission && (
             <div className="review-notice">
               <p>{t('Decision submitted for “{title}”.', { title: lastSubmission.item.title })}</p>
-              <Link ref={historyLink} to={reviewHistoryUrl(lastSubmission.item.executionId)}>{t('View this run’s approval history')}</Link>
+              {lastSubmission.item.native
+                ? <Link ref={historyLink} to={reviewRunHref(lastSubmission.item)} state={{ from: '/reviews' }}>{t('Open native run')}</Link>
+                : <Link ref={historyLink} to={reviewHistoryUrl(lastSubmission.item.executionId)}>{t('View this run’s approval history')}</Link>}
             </div>
           )}
-          <QueueStatus loaded={loaded} error={error} limited={hasMore} empty={items.length === 0} />
+          {nativeStatusUnavailable && <p role="status" className="console-panel-hint">{t('Could not check the native approval. Will retry.')}</p>}
+          <QueueStatus loaded={loaded} error={error} limited={hasMore} empty={items.length === 0 && !nativeStatusUnavailable} />
           {items.length > 0 && <PendingApprovalTable {...{ items, role, submitted, waitingCount, busy }} onDecision={openDecision} />}
         </>
       )}
@@ -341,6 +368,7 @@ export function ReviewQueuePage() {
           busy={busy}
           error={decisionError}
           stale={!items.some((item) => reviewKey(item) === reviewKey(pending.item))}
+          unavailable={items.some((item) => reviewKey(item) === reviewKey(pending.item) && item.unavailable)}
           onCancel={() => setPending(undefined)}
           onConfirm={(reason) => void decide(pending.item, pending.decision, reason)}
         />

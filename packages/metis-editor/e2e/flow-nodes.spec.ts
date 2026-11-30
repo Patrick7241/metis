@@ -20,7 +20,7 @@
  * and Merge's mode select persists. Config is node-specific; I/O stays generic.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 
 test('stop and error: terminal node, message persists', async ({ page }) => {
   await login(page);
@@ -34,15 +34,15 @@ test('stop and error: terminal node, message persists', async ({ page }) => {
   const stopNode = page.locator('.metis-node[data-node-type="stopanderror"]');
   await expect(stopNode.locator('.react-flow__handle-right')).toHaveCount(0);
 
-  await stopNode.click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, stopNode);
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="message"] input, [data-field="message"] textarea').first()
     .fill('Order rejected: over the limit');
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.locator('.saved-hint')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node[data-node-type="stopanderror"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="stopanderror"]'));
   await expect(
     inspector.locator('[data-field="message"] input, [data-field="message"] textarea').first(),
   ).toHaveValue('Order rejected: over the limit');
@@ -54,18 +54,18 @@ test('merge: mode select persists; noop needs no settings', async ({ page }) => 
 
   await addStep(page, /Webhook Start/);
   await addStep(page, /^Merge/);
-  await page.locator('.metis-node[data-node-type="merge"]').click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node[data-node-type="merge"]'));
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="mode"] select').selectOption('combine');
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.locator('.saved-hint')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node[data-node-type="merge"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="merge"]'));
   await expect(inspector.locator('[data-field="mode"] select')).toHaveValue('combine');
 
   await addStep(page, /No Operation/);
-  await page.locator('.metis-node[data-node-type="noop"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="noop"]'));
   await expect(inspector.getByText('This step needs no settings.')).toBeVisible();
 });
 
@@ -79,8 +79,8 @@ test('filter: conditions authored visually persist; kept/discarded handles rende
   await expect(filterNode.locator('.react-flow__handle[data-handleid="kept"]')).toHaveCount(1);
   await expect(filterNode.locator('.react-flow__handle[data-handleid="discarded"]')).toHaveCount(1);
 
-  await filterNode.click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, filterNode);
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="items"] input').fill('{{step.data.rows}}');
   await inspector.getByRole('button', { name: 'Add condition' }).click();
   const row = inspector.locator('.switch-cond').first();
@@ -91,7 +91,7 @@ test('filter: conditions authored visually persist; kept/discarded handles rende
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.locator('.saved-hint')).toBeVisible();
   await page.reload();
-  await page.locator('.metis-node[data-node-type="filter"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="filter"]'));
   await expect(inspector.locator('.switch-cond .logic-field').first()).toHaveValue('status');
   await expect(inspector.locator('.switch-cond .switch-val').first()).toHaveValue('paid');
 });
@@ -101,8 +101,8 @@ test('the Guide tab explains a node: what it is, how it works', async ({ page })
   await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Loop/);
-  await page.locator('.metis-node[data-node-type="loop"]').click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node[data-node-type="loop"]'));
+  const inspector = page.locator('.modal-fullscreen');
 
   await inspector.getByRole('tab', { name: 'Guide' }).click();
   await expect(inspector.locator('.guide-panel h4').first()).toHaveText(/what it is/i);
@@ -110,10 +110,10 @@ test('the Guide tab explains a node: what it is, how it works', async ({ page })
 
   // A node without docs (a generated connector node) offers no Guide tab.
   await addStep(page, /^Slack/);
-  await page.locator('.metis-node[data-node-type="slack"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="slack"]'));
   await expect(inspector.getByRole('tab', { name: 'Guide' })).toHaveCount(0);
   // And the inspector fell back to Setup rather than a dead guide panel.
-  await expect(inspector.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector.getByRole('tab', { name: 'Parameters' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('compare datasets: four handles render and config persists', async ({ page }) => {
@@ -127,12 +127,12 @@ test('compare datasets: four handles render and config persists', async ({ page 
     await expect(compareNode.locator(`.react-flow__handle[data-handleid="${handle}"]`)).toHaveCount(1);
   }
 
-  await compareNode.click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, compareNode);
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="matchFields"] input').fill('email');
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.locator('.saved-hint')).toBeVisible();
   await page.reload();
-  await page.locator('.metis-node[data-node-type="comparedatasets"]').click();
+  await editStep(page, page.locator('.metis-node[data-node-type="comparedatasets"]'));
   await expect(inspector.locator('[data-field="matchFields"] input')).toHaveValue('email');
 });

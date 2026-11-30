@@ -26,14 +26,14 @@
  * mistake on line 1 reported as line 3 column 46.
  */
 import { test, expect } from '@playwright/test';
-import { addStep, setEditorValue } from '../e2e/helpers.js';
+import { addStep, closeStep, editStep, setEditorValue } from '../e2e/helpers.js';
 
 /**
  * This harness seeds `admin`, not the fast suite's `jeremy` - it boots the real
  * runtime, so its users come from seedUsers and the default secret.
  */
 const login = async (page: import('@playwright/test').Page) => {
-  await page.goto('http://127.0.0.1:4180/login');
+  await page.goto('/login');
   await page.getByLabel('User').fill('admin');
   await page.getByLabel('Password').fill('metis');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -41,10 +41,9 @@ const login = async (page: import('@playwright/test').Page) => {
 };
 
 const openWorkbench = async (page: import('@playwright/test').Page) => {
-  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await page.goto('/workflows/new');
   await addStep(page, /Code/);
-  await page.locator('.metis-node').first().click();
-  await page.getByRole('button', { name: /Open the editor/ }).first().click();
+  await editStep(page);
   await expect(page.locator('.modal.modal-wide')).toBeVisible();
 };
 
@@ -57,6 +56,43 @@ test('a sample input reaches the code, and the result comes back beside it', asy
   await page.getByRole('button', { name: /Run this step/ }).click();
 
   await expect(page.locator('.test-output')).toContainText('"doubled": 42', { timeout: 20_000 });
+});
+
+test('map signal data, run the draft and reuse the real input for a standalone code test', async ({ page }) => {
+  await login(page);
+  await page.goto('/workflows/new');
+  await addStep(page, /^Signal/);
+  const signal = page.locator('.metis-node[data-node-type="signal"]');
+  const inspector = await editStep(page, signal);
+  await inspector.locator('[data-field="signalType"] input').fill('say-hello');
+  await inspector.getByLabel('Example signal (JSON)').fill('{"text":"你好"}');
+  await inspector.getByRole('button', { name: 'Use these fields' }).click();
+  await closeStep(page);
+  await signal.getByRole('button', { name: 'Add a step after this one' }).click();
+  const library = page.locator('.library');
+  await library.getByLabel('Find a step').fill('Code');
+  await library.getByRole('button', { name: /^Code\b/ }).first().click();
+  const code = page.locator('.metis-node[data-node-type="code"]');
+  await code.dblclick();
+  const details = page.getByRole('dialog', { name: 'Code' });
+  const mapping = details.getByRole('textbox', { name: 'Data in' });
+  await details.getByRole('button', { name: /insert .* text$/i }).dragTo(mapping);
+  await expect(mapping).toHaveValue(/^\{\{node-[\da-f-]+\.data\.text\}\}$/);
+  await setEditorValue(page, '.modal', 'return { message: input + "hello!" };');
+  await details.getByRole('button', { name: 'Back to canvas' }).click();
+
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  const run = page.getByRole('region', { name: 'Run data' });
+  await run.getByRole('textbox', { name: 'Text to send' }).fill('你好');
+  await run.getByRole('button', { name: 'Send signal' }).click();
+  await expect(run).toContainText('你好hello!', { timeout: 20_000 });
+  await run.getByRole('button', { name: 'Edit step' }).click();
+  const output = details.getByRole('region', { name: 'Node output' });
+  await expect(output).toContainText('你好hello!');
+  await expect(details.getByRole('textbox', { name: 'Sample input JSON' })).toHaveValue('"你好"');
+  await details.getByRole('button', { name: 'Run this step' }).click();
+  await expect(output.locator('.test-result', { hasText: 'Single-step test' })).toContainText('你好hello!', { timeout: 20_000 });
+  await expect(mapping).toHaveValue(/^\{\{node-[\da-f-]+\.data\.text\}\}$/);
 });
 
 test('a syntax error is underlined on the line that has it, and Validate agrees', async ({

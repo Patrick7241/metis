@@ -21,7 +21,7 @@
  * round-trip through a save/reload.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { login, addStep, setEditorValue, editorValue } from './helpers.js';
+import { login, addStep, setEditorValue, editorValue, editStep } from './helpers.js';
 
 const seed = (page: Page, nodes: unknown[], edges: unknown[]) =>
   page.evaluate(
@@ -44,8 +44,8 @@ test('a Resend node shows typed From / To / Subject / Body fields and persists t
   await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Resend/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await expect(inspector).toBeVisible();
 
   // Choose the sendEmail operation.
@@ -70,7 +70,7 @@ test('a Resend node shows typed From / To / Subject / Body fields and persists t
 
   // Reload: the node kept its email parameters.
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await expect(inspector.locator('[data-field="param-to"] input')).toHaveValue('lisa@demo.com');
   await expect(inspector.locator('[data-field="param-subject"] input')).toHaveValue('Welcome');
   expect(await editorValue(page, 'param-html')).toBe('<p>Hi Lisa</p>');
@@ -80,21 +80,22 @@ test('the Test tab shows the email step JSON and tests just that step', async ({
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Resend/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="operation"] select').selectOption('sendEmail');
   await inspector.locator('[data-field="param-from"] input').fill('you@demo.com');
   await inspector.locator('[data-field="param-to"] input').fill('lisa@demo.com');
   await inspector.locator('[data-field="param-subject"] input').fill('Welcome');
 
-  await inspector.getByRole('tab', { name: 'Test' }).click();
+  const details = page.getByRole('dialog', { name: /Resend/ });
   // The JSON of what this step will send is visible and reflects the fields.
-  const sends = inspector.locator('[data-testid="test-sends"]');
+  await details.locator('summary', { hasText: 'What this step sends' }).click();
+  const sends = details.getByTestId('test-sends');
   await expect(sends).toContainText('you@demo.com');
   await expect(sends).toContainText('lisa@demo.com');
   await expect(sends).toContainText('Welcome');
   // Testing runs this step alone (the button is scoped to the step).
-  await expect(inspector.getByRole('button', { name: 'Test this step' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Run this step' })).toBeVisible();
 });
 
 test('choosing sendEmail declares what the node gives (the email id), and it persists', async ({
@@ -103,8 +104,8 @@ test('choosing sendEmail declares what the node gives (the email id), and it per
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Resend/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
   await inspector.locator('[data-field="operation"] select').selectOption('sendEmail');
 
   // "Passes on" (the what-it-gives panel) offers the email id as a reference.
@@ -115,7 +116,7 @@ test('choosing sendEmail declares what the node gives (the email id), and it per
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.locator('.toast-success')).toBeVisible();
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await inspector.locator('.io-region summary', { hasText: 'Passes on' }).click();
   await expect(inspector.getByRole('button', { name: /Copy reference .*\.data\.id/ })).toBeVisible();
 });
@@ -142,8 +143,8 @@ test('the email id is offered to a downstream step as a variable', async ({ page
   );
   await page.goto(`http://127.0.0.1:4180/workflows/${id}/edit`);
 
-  await page.locator('.metis-node', { hasText: 'Notify' }).click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node', { hasText: 'Notify' }));
+  const inspector = page.locator('.modal-fullscreen');
   const url = inspector.locator('[data-field="url"] input');
   await url.click();
   const palette = inspector.locator('.var-palette');

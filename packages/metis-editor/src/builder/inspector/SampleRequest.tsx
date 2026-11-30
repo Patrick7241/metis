@@ -26,8 +26,8 @@ import { useFlow } from '../../flow-store.js';
 import { useI18n } from '../../i18n.js';
 import { inferSampleOutputs, outputsFromRows } from './sample-outputs.js';
 
-/** Trigger types whose runtime payload comes from the request body. */
-const SAMPLEABLE = new Set(['webhookconfig', 'apiconfig']);
+/** Entry steps with author-declared runtime payloads. */
+const SAMPLEABLE = new Set(['webhookconfig', 'apiconfig', 'signal']);
 
 export function isSampleable(nodeType: string): boolean {
   return SAMPLEABLE.has(nodeType.toLowerCase());
@@ -48,7 +48,8 @@ function declaredKeys(node: WorkflowNode): string[] {
 export function SampleRequest({ node }: { node: WorkflowNode }) {
   const { t } = useI18n();
   const flow = useFlow();
-  const prefix = node.type.toLowerCase() === 'webhookconfig' ? 'body.' : '';
+  const isSignal = node.type === 'signal';
+  const prefix = node.type === 'webhookconfig' ? 'body.' : '';
   const [sample, setSample] = useState('');
   const applied = useMemo(() => declaredKeys(node), [node]);
   const { rows, error } = inferSampleOutputs(sample, prefix);
@@ -63,16 +64,17 @@ export function SampleRequest({ node }: { node: WorkflowNode }) {
   return (
     <div className="sample-req" data-testid="sample-request">
       <p className="io-hint">
-        {t('Paste an example request. Its fields become variables the next steps can use.')}
+        {t(isSignal ? 'Declare the fields this signal receives so the next step can select them.'
+          : 'Paste an example request. Its fields become variables the next steps can use.')}
       </p>
       <div className="field">
-        <label htmlFor="sample-req-input">{t('Example body (JSON)')}</label>
+        <label htmlFor="sample-req-input">{t(isSignal ? 'Example signal (JSON)' : 'Example body (JSON)')}</label>
         <textarea
           id="sample-req-input"
           className="mono"
           rows={4}
           value={sample}
-          placeholder={'{\n  "firstName": "Ada",\n  "email": "ada@example.com"\n}'}
+          placeholder={isSignal ? '{"text":"你好"}' : '{\n  "firstName": "Ada",\n  "email": "ada@example.com"\n}'}
           aria-invalid={error ? true : undefined}
           aria-describedby={errId}
           onChange={(event) => setSample(event.target.value)}

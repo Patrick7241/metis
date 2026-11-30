@@ -21,7 +21,7 @@
  * advanced". Simple fields edit as draft strings; rich fields (method,
  * headers, body) own a structured value and merge live into the store.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CatalogueEntry, JsonSchema, JsonSchemaProperty, WorkflowNode } from '../../api.js';
 import { useFlow } from '../../flow-store.js';
 import { useI18n } from '../../i18n.js';
@@ -29,7 +29,7 @@ import { fieldCopy, optionCopy } from '../node-copy.js';
 import { toast } from '../../toast-store.js';
 import { fromDraftValue, RICH_WIDGETS, toDraftValue, widgetFor, type Widget } from './schema.js';
 import { BodyEditor, HeadersEditor, MethodPills } from './widgets.js';
-import { OutputsPanel } from './io-panels.js';
+import { DetailsSection, OutputsPanel } from './io-panels.js';
 import { ConnectorPicker } from './ConnectorPicker.js';
 import { OperationParams } from './OperationParams.js';
 import { DataBuilder } from './DataBuilder.js';
@@ -38,9 +38,9 @@ import { LogicBuilder } from './LogicBuilder.js';
 import { FilterBuilder } from './FilterBuilder.js';
 import { parseConnectorScope } from './connector-scope.js';
 import { SampleRequest, isSampleable } from './SampleRequest.js';
-import { VariablePalette } from './VariablePalette.js';
 import { collectUpstreamVariables } from './upstream-variables.js';
-import { activeInsertHandle, insertAtCursor, isReferenceTarget } from './insert-reference.js';
+import { activeInsertHandle, insertAtCursor, isReferenceTarget, type InsertHandle } from './insert-reference.js';
+import { NodeDetailLayout } from './NodeDetailLayout.js';
 import { CodeEditor, type EditorLanguage } from './CodeEditor.js';
 import { editorLanguageFor } from './editor-language.js';
 
@@ -111,7 +111,7 @@ function SimpleControl({
     );
   }
   if (widget === 'uri') {
-    return <input {...common} type="url" inputMode="url" value={draft} onChange={set} placeholder="https://" />;
+    return <input {...common} type="text" inputMode="url" value={draft} onChange={set} placeholder="https://" />;
   }
   if (widget === 'date') {
     return (
@@ -214,10 +214,18 @@ export function SetupPanel({
   node,
   entry,
   catalogue,
+  details,
 }: {
   node: WorkflowNode;
   entry: CatalogueEntry | undefined;
   catalogue: CatalogueEntry[];
+  details: {
+    input: (sources: ReturnType<typeof collectUpstreamVariables>, onInsert: (reference: string, editor?: InsertHandle) => void) => ReactNode;
+    output: ReactNode;
+    code?: ReactNode;
+    controls: (parameters: ReactNode) => ReactNode;
+    resultRequest: number;
+  };
 }) {
   const flow = useFlow();
   const schema = (entry?.configSchema ?? {}) as JsonSchema;
@@ -254,9 +262,11 @@ export function SetupPanel({
     name !== switchBuilderField &&
     name !== logicBuilderField &&
     name !== filterBuilderField &&
+    (name !== 'script' || !details.code) &&
     (!hasConnector || !MANAGED_BY_CONNECTOR.has(name));
-  const requiredNames = names.filter((name) => required.has(name) && shown(name));
-  const optionalNames = names.filter((name) => !required.has(name) && shown(name));
+  // Wiring up input is part of writing a code step, not an advanced option.
+  const primaryNames = names.filter((name) => (required.has(name) || (node.type === 'code' && name === 'inputData')) && shown(name));
+  const optionalNames = names.filter((name) => !primaryNames.includes(name) && shown(name));
 
   const [draft, setDraft] = useState<Draft>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -295,6 +305,7 @@ export function SetupPanel({
   const renderField = (name: string) => {
     const property = properties[name];
     if (!property) return null;
+    if (name === 'code' && details.code) return <div key={name} data-field={name}>{details.code}</div>;
     return (
       <Field
         key={`${node.id}-${name}`}
@@ -308,7 +319,6 @@ export function SetupPanel({
     );
   };
 
-  const hasUpstream = flow.edges.some((edge) => edge.target === node.id);
   const { locale, t } = useI18n();
   const upstream = useMemo(
     () => collectUpstreamVariables({ nodeId: node.id, nodes: flow.nodes, edges: flow.edges, catalogue, locale }),
@@ -336,11 +346,11 @@ export function SetupPanel({
     targetRef.current = null;
   }, [node.id]);
 
-  const insertReference = (reference: string) => {
+  const insertReference = (reference: string, editor?: InsertHandle) => {
     // The editor first. It is a contenteditable, so the DOM path below cannot
     // reach it - and it registers a handle that works wherever it is rendered,
     // which is also what makes the chips work inside the portalled workbench.
-    const editorInsert = activeInsertHandle();
+    const editorInsert = editor ?? activeInsertHandle();
     if (editorInsert) {
       editorInsert(reference);
       return;
@@ -354,17 +364,13 @@ export function SetupPanel({
     }
   };
 
-  return (
-    <div className="setup-panel" ref={panelRef}>
-      <details className="io-region" open={hasUpstream}>
-        <summary>
-          <span>{t('What it receives')}</span>
-        </summary>
-        <div className="io-region-body">
-          <VariablePalette sources={upstream} onInsert={insertReference} />
-        </div>
-      </details>
+  const mapReference = (reference: string, editor?: InsertHandle) => {
+    if (node.type === 'code' && properties.inputData && !targetRef.current && !editor && !activeInsertHandle()) {
+      onDraft('inputData', properties.inputData)(reference);
+    } else insertReference(reference, editor);
+  };
 
+  const parameters = <>
       {names.length === 0 ? (
         <p className="ins-placeholder">{t('This step needs no settings.')}</p>
       ) : (
@@ -374,15 +380,15 @@ export function SetupPanel({
           {switchBuilderField && <SwitchBuilder node={node} />}
           {logicBuilderField && <LogicBuilder node={node} />}
           {filterBuilderField && <FilterBuilder node={node} />}
-          {requiredNames.map(renderField)}
+          {primaryNames.map(renderField)}
           {operationParamsField && (
             <OperationParams node={node} connectorType={entry?.type ?? ''} />
           )}
           {/* Progressive disclosure only makes sense when something is primary:
               a schema with no required fields renders everything up front
               instead of hiding its whole form behind "Show advanced". */}
-          {requiredNames.length === 0 && optionalNames.map(renderField)}
-          {requiredNames.length > 0 && optionalNames.length > 0 && (
+          {primaryNames.length === 0 && optionalNames.map(renderField)}
+          {primaryNames.length > 0 && optionalNames.length > 0 && (
             <details className="disclosure">
               <summary>
                 <span>{t('Show advanced')}</span>
@@ -412,43 +418,12 @@ export function SetupPanel({
           <DetailsSection node={node} />
         </div>
       </details>
-    </div>
-  );
-}
+    </>;
 
-/** Free-form notes and tags for the step, persisted with the workflow. */
-function DetailsSection({ node }: { node: WorkflowNode }) {
-  const { t } = useI18n();
-  const flow = useFlow();
-  const tags = Array.isArray(node.data?.metadata?.tags) ? (node.data.metadata.tags as string[]) : [];
   return (
-    <div className="ins-region">
-      <div className="field">
-        <label htmlFor="details-notes">{t('Notes')}</label>
-        <textarea
-          id="details-notes"
-          rows={3}
-          value={node.data?.description ?? ''}
-          placeholder={t('What this step is for')}
-          onChange={(event) => flow.updateDescription(node.id, event.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="details-tags">{t('Tags')}</label>
-        <input
-          id="details-tags"
-          value={tags.join(', ')}
-          placeholder={t('comma, separated')}
-          onChange={(event) =>
-            flow.updateMetadata(node.id, {
-              tags: event.target.value
-                .split(',')
-                .map((tag) => tag.trim())
-                .filter(Boolean),
-            })
-          }
-        />
-      </div>
+    <div className="node-detail-content" ref={panelRef}>
+      <NodeDetailLayout input={details.input(upstream, mapReference)} parameters={details.controls(parameters)} output={details.output}
+        resultRequest={details.resultRequest} />
     </div>
   );
 }

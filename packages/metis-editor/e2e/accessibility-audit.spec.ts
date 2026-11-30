@@ -22,7 +22,7 @@
  * the app is usable at a 375px mobile width.
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 import { AxeBuilder } from '@axe-core/playwright';
 
 const ROUTES = [
@@ -69,13 +69,13 @@ for (const theme of THEMES) {
     // Open an HTTP API node with every advanced widget revealed, so axe
     // scans the pills, headers editor, disclosures, tabs and footer.
     await addStep(page, /HTTP API/);
-    await page.locator('.metis-node').first().click();
-    await page.locator('.inspector .disclosure > summary').click();
+    await editStep(page, page.locator('.metis-node').first());
+    await page.locator('.modal-fullscreen .disclosure > summary').click();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(150);
 
     const results = await new AxeBuilder({ page })
-      .include('.inspector')
+      .include('.modal-fullscreen')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
       .analyze();
     const blocking = results.violations.filter(
@@ -93,13 +93,9 @@ for (const theme of THEMES) {
     await login(page);
     await page.addInitScript((wanted) => localStorage.setItem('metis-theme', wanted), theme);
     await page.goto('http://127.0.0.1:4180/workflows/new');
-    // Its own surface, and its own scan: a portalled dialog with a focus trap,
-    // an editor that draws its own gutter and squiggles, and a verdict line
-    // that is the only place a syntax error is spelled out. None of that is
-    // inside `.inspector`, so the inspector's audit above never sees it.
+    // Audit the separate Monaco and validation controls.
     await addStep(page, /^Code/);
-    await page.locator('.metis-node').first().click();
-    await page.getByRole('button', { name: 'Open the editor' }).click();
+    await editStep(page, page.locator('.metis-node').first());
     await expect(page.locator('.modal-wide')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(150);
@@ -133,16 +129,18 @@ test('the builder is operable by keyboard alone: add, configure, save', async ({
   await page.keyboard.press('Enter');
   await expect(page.locator('.metis-node')).toHaveCount(1);
 
-  // The node carries a tab stop into the inspector via selection.
-  await page.locator('.metis-node').first().click();
-  const firstField = page.locator('.inspector .field').first().locator('input, select, textarea');
+  // Enter on the canvas node opens its editor.
+  await page.locator('.react-flow__node').first().press('Enter');
+  const firstField = page.locator('.modal-fullscreen .field').first().locator('input, select, textarea');
   await firstField.first().focus();
   await expect(firstField.first()).toBeFocused();
   await page.keyboard.type('https://keyboard.example.test');
 
-  // Edits merge live (no Apply). Save from the inspector footer by keyboard.
-  await page.locator('.inspector .ins-foot .btn-primary').focus();
+  // Edits merge live (no Apply). Save from the editor header by keyboard.
+  await page.locator('.modal-fullscreen').getByRole('button', { name: 'Save draft', exact: true }).focus();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await expect(page.locator('.builder .saved-hint')).toBeVisible();
 });
 

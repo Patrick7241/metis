@@ -27,7 +27,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { login, addStep } from './helpers.js';
+import { login, addStep, closeStep, editStep } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -193,7 +193,7 @@ test('the Policy seg is locked until the workflow allows cloud; Automatic demand
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await page.getByRole('tab', { name: 'Policy' }).click();
 
   // Workflow toggle off: disabled seg + the lock note.
@@ -201,7 +201,10 @@ test('the Policy seg is locked until the workflow allows cloud; Automatic demand
   await expect(whereRuns.locator('.insp-disabled')).toBeVisible();
   await expect(whereRuns.locator('.lock-note')).toHaveText('Turn on cloud for this workflow first.');
 
+  await closeStep(page);
   await enableWorkflowCloud(page);
+  await editStep(page);
+  await page.getByRole('tab', { name: 'Policy' }).click();
   await expect(whereRuns.locator('.insp-disabled')).toHaveCount(0);
 
   // Automatic reveals the required threshold; empty on blur = the error and
@@ -217,10 +220,10 @@ test('the Policy seg is locked until the workflow allows cloud; Automatic demand
   await threshold.getByLabel('Size').fill('50');
   await threshold.getByLabel('Size').blur();
   await expect(threshold.locator('.err')).toHaveCount(0);
-  await page.locator('.inspector .ins-foot .btn-primary').click();
-  await expect(page.locator('.builder-bar .saved-hint')).toBeVisible();
+  await page.locator('.modal-fullscreen').getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.locator('.saved-hint')).toBeVisible();
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   await page.getByRole('tab', { name: 'Policy' }).click();
   await expect(whereRuns.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true');
   await expect(threshold.getByLabel('Size')).toHaveValue('50');
@@ -234,15 +237,15 @@ for (const theme of THEMES) {
     await setTheme(page, theme);
     await page.goto('http://127.0.0.1:4180/workflows/new');
     await addStep(page, /^Data$/);
-    await page.locator('.metis-node').first().click();
     await enableWorkflowCloud(page);
+    await editStep(page);
     await page.getByRole('tab', { name: 'Policy' }).click();
     const whereRuns = page.locator('.where-runs');
     await whereRuns.getByRole('radio', { name: 'Automatic' }).click();
     await whereRuns.getByLabel('Size').fill('50');
     await whereRuns.getByLabel('Size').blur();
     await settle(page);
-    if (mac) await expect(page.locator('.inspector')).toHaveScreenshot(`policy-automatic-${theme}.png`);
+    if (mac) await expect(page.locator('.modal-fullscreen')).toHaveScreenshot(`policy-automatic-${theme}.png`);
   });
 }
 
@@ -250,10 +253,11 @@ test('the cloud chip shows for a cloud-routed step and hides when zoomed out', a
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data$/);
-  await page.locator('.metis-node').first().click();
   await enableWorkflowCloud(page);
+  await editStep(page);
   await page.getByRole('tab', { name: 'Policy' }).click();
   await page.locator('.where-runs').getByRole('radio', { name: 'In the cloud' }).click();
+  await closeStep(page);
   const chip = page.locator('.cloud-chip');
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute('aria-label', 'Runs in the cloud');
@@ -386,7 +390,7 @@ test('a degraded run stays green: banner + "Ran here instead" on the canvas', as
   await expect(dataNode).toHaveClass(/is-completed/);
 
   await banner.getByRole('button', { name: 'See which step' }).click();
-  await expect(page.locator('.inspector')).toBeVisible();
+  await expect(page.locator('.modal-fullscreen')).toBeVisible();
 });
 
 // The unreachable-cloud run above proves the fallback wording, which is what a

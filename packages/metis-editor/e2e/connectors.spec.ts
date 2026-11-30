@@ -21,7 +21,7 @@
  * typed node can pick it. Credentials are per-connector, never a single key.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { login, addStep } from './helpers.js';
+import { login, addStep, editStep } from './helpers.js';
 
 const openConnect = async (page: Page) => {
   await page.goto('http://127.0.0.1:4180/connectors');
@@ -159,21 +159,22 @@ test('editing a multi-field connection pre-fills non-secret values, hides secret
 });
 
 test('a connected service can be picked by a typed node', async ({ page }) => {
+  const name = `GitHub Nodes ${Date.now()}`;
   await login(page);
   await openConnect(page);
   const modal = page.locator('.modal');
   await modal.locator('.svc-search').fill('GitHub');
   await modal.locator('.svc-tile', { hasText: 'GitHub' }).first().click();
-  await modal.locator('#add-name').fill('GitHub Nodes');
+  await modal.locator('#add-name').fill(name);
   await modal.locator('#add-token').fill('ghp_x');
   await modal.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(page.locator('.conn-card', { hasText: 'GitHub Nodes' })).toHaveCount(1);
+  await expect(page.locator('.conn-card', { hasText: name })).toHaveCount(1);
 
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /GitHub/);
-  await page.locator('.metis-node').first().click();
-  const sel = page.locator('.inspector .connector-picker #conn-conn');
-  await expect(sel.locator('option', { hasText: 'GitHub Nodes' })).toHaveCount(1);
+  await editStep(page, page.locator('.metis-node').first());
+  const sel = page.locator('.modal-fullscreen .connector-picker #conn-conn');
+  await expect(sel.locator('option', { hasText: name })).toHaveCount(1);
 });
 
 test('removing a connection asks for confirmation first', async ({ page }) => {

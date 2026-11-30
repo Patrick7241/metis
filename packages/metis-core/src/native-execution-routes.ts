@@ -23,6 +23,10 @@ const nativeRunParams = z.object({ workflowId: z.string().min(1).max(1000), runI
 const nativeRunActionParams = nativeRunParams.extend({ action: z.enum(['cancel', 'terminate']) });
 const nativeRunActionBody = z.object({ reason: z.string().max(1000).optional() });
 const nativeGreetingBody = z.object({ reply: z.string().trim().min(1).max(500) });
+const nativeApprovalBody = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  reason: z.string().trim().max(1000).default(''),
+}).strict().refine(({ decision, reason }) => decision !== 'rejected' || reason.length > 0);
 
 interface NativeExecutionRouteDeps {
   executions: ExecutionPort;
@@ -66,6 +70,28 @@ export function registerNativeExecutionRoutes(app: FastifyInstance, { executions
       if (result === 'not_confirmed') return reply.code(504).send({ error: '未能确认提交结果，请先刷新状态' });
       await trail(session, 'native_execution.greeting_replied', workflowId, { runId });
       return reply.code(200).send({ workflowId, runId, status: 'submitted' });
+    },
+  );
+
+  app.post(
+    '/api/executions/temporal/:workflowId/:runId/approval-decision',
+    { preHandler: requireAction('admin') },
+    async (request, reply) => {
+      const ids = nativeRunParams.safeParse(request.params);
+      const body = nativeApprovalBody.safeParse(request.body);
+      if (!ids.success || !body.success) return reply.code(400).send({ error: 'invalid native approval decision' });
+      if (!executions.decideNativeApproval) return reply.code(501).send({ error: 'native approvals not supported' });
+      const { workflowId, runId } = ids.data;
+      const session = request.session as Session;
+      if (await owns(session, workflowId)) return notFound(reply);
+      const { decision, reason } = body.data;
+      const result = await executions.decideNativeApproval(workflowId, runId, decision);
+      if (result === 'not_found') return notFound(reply);
+      if (result === 'not_waiting') return reply.code(409).send({ error: 'this run is no longer waiting for approval' });
+      if (result === 'unavailable') return reply.code(503).send({ error: 'could not confirm that the run is waiting for approval' });
+      await trail(session, 'native_execution.approval_submitted', workflowId, { runId, decision, reason });
+      // The signal is recorded; Temporal still needs to apply the decision.
+      return reply.code(202).send({ workflowId, runId, status: 'submitted' });
     },
   );
 

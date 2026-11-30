@@ -21,6 +21,7 @@ import '@xyflow/react/dist/style.css';
 import { ApiError } from '../api.js';
 import { useTheme } from '../theme.js';
 import { NativeGreetingPanel } from './NativeGreetingPanel.js';
+import { NativeApprovalPanel } from './NativeApprovalPanel.js';
 import { NativeStepDetails, NativeStepStatus, stepLabel } from './NativeStepDetails.js';
 import { useI18n, type Message } from '../i18n.js';
 import { NativeRunFacts } from './NativeRunFacts.js';
@@ -143,10 +144,11 @@ function NativeRunView({ workflowId, runId }: { workflowId: string; runId: strin
   const origin = location.state as { from?: string; fromState?: unknown } | null;
   const from = origin?.from ?? '/operate';
   const fromWorkflows = from === '/workflows' || from.startsWith('/workflows?');
-  const back = from === '/' || fromWorkflows || from.startsWith('/operate?') ? from : '/operate';
+  const back = from === '/' || fromWorkflows || from === '/reviews' || from.startsWith('/operate?') ? from : '/operate';
   let backLabel = t('Back to Operate');
   if (fromWorkflows) backLabel = t('Back to workflows');
   else if (back === '/') backLabel = t('Back to Overview');
+  else if (back === '/reviews') backLabel = t('Back to Reviews');
   const webUi = trace?.namespace && temporalWebUiHref({ namespace: trace.namespace, workflowId, runId });
   const selected = steps?.find((step) => step.id === selectedId)
     ?? steps?.slice().reverse().find((step) => ['running', 'waiting', 'scheduled'].includes(step.state))
@@ -168,6 +170,9 @@ function NativeRunView({ workflowId, runId }: { workflowId: string; runId: strin
         </div>
       </div>
       {trace && <NativeRunFacts trace={trace} />}
+      {trace?.nativeApproval !== undefined && (
+        <NativeApprovalPanel approval={trace.nativeApproval} workflowId={workflowId} runId={runId} onRefresh={() => setRefresh((n) => n + 1)} />
+      )}
       <section aria-label={t('Read-only run canvas')}>
         <div className="native-trace-intro">
           <h2>{t('Read-only run canvas')}</h2>

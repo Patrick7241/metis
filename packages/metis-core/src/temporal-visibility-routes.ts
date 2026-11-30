@@ -23,6 +23,7 @@ const searchFields = { workflowId: 'WorkflowId', runId: 'RunId', workflowType: '
 
 const pageQuery = z.object({
   status: z.enum(statuses).optional(),
+  includeNativeApprovals: z.literal('true').optional(),
   limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().safe().int().min(1)).optional(),
   cursor: z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/).optional(),
   field: z.enum(['workflowId', 'runId', 'workflowType']).optional(),
@@ -100,6 +101,9 @@ export function registerTemporalVisibilityRoute(app: FastifyInstance, store: Wor
         nativeTraceAvailable: canManageNative && !!executions.nativeRunTrace,
         nativeActionsAvailable: canManageNative && !!executions.nativeRunAction && item.status === 'running',
       };
+      if (canManageNative && parsed.data.includeNativeApprovals && item.status === 'running' && executions.decideNativeApproval) {
+        return { ...base, nativeApproval: await executions.nativeApproval?.(item) };
+      }
       if (!meta || status !== 'running' || item.status !== 'running') return base;
       const detail = await store.getExecution(tenantId, item.workflowId);
       if (!detail) return base;

@@ -83,3 +83,24 @@ test('a Switch renders a fall-through branch handle (source-default)', async ({ 
   await expect(page.locator('.react-flow__handle[data-handleid="source-default"]')).toHaveCount(1);
   await expect(page.locator('.react-flow__handle[data-handleid="yes"]')).toHaveCount(0);
 });
+
+test('adding from a branch wires the selected handle and leaves room for the next branch', async ({ page }) => {
+  await login(page);
+  await page.goto('http://127.0.0.1:4180/workflows/new');
+  await addStep(page, /^Logic/);
+  const logic = page.locator('.metis-node[data-node-type="logic"]');
+  for (const branch of ['Yes', 'No']) {
+    await logic.getByRole('button', { name: 'Add a step after this one' }).click();
+    await logic.getByRole('button', { name: `Add a step to ${branch}` }).click();
+    const library = page.locator('.library');
+    await library.getByLabel('Find a step').fill('Code');
+    await library.getByRole('button', { name: 'Code', exact: true }).first().click();
+  }
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  const saved = page.waitForResponse((response) => response.url().endsWith('/api/workflows') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  const payload = (await saved).request().postDataJSON();
+  expect(payload.edges.map((edge: { sourceHandle: string }) => edge.sourceHandle).sort()).toEqual(['false', 'true']);
+  const codeNodes = payload.nodes.filter((node: { type: string }) => node.type === 'code');
+  expect(Math.abs(codeNodes[0].position.y - codeNodes[1].position.y)).toBeGreaterThan(72);
+});

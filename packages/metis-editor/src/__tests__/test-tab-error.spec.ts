@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { describe, it, expect } from 'vitest';
-import { httpErrorOf, outputSize } from '../builder/inspector/TestTab.js';
+import { httpErrorOf, outputSize } from '../builder/inspector/test-result.js';
 
 describe('httpErrorOf', () => {
   it('flags a 4xx with the provider message (the Resend unverified-domain case)', () => {

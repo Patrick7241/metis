@@ -21,15 +21,15 @@
  * proven against the sample-db compose overlay, not the dev harness.)
  */
 import { test, expect } from '@playwright/test';
-import { login, addStep, setEditorValue, editorValue } from './helpers.js';
+import { login, addStep, setEditorValue, editorValue, editStep } from './helpers.js';
 
 test('the Data node has a connection picker and a SQL editor that persists', async ({ page }) => {
   await login(page);
   await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Data/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
   // A connection field (scoped to a data source) and a SQL query editor.
   await expect(inspector.getByText('Connection', { exact: true })).toBeVisible();
@@ -39,7 +39,7 @@ test('the Data node has a connection picker and a SQL editor that persists', asy
   await expect(page.locator('.toast-success')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   expect(await editorValue(page, 'dataBuilder')).toBe(
     'select id, customer, amount from orders order by amount desc',
   );
@@ -50,8 +50,8 @@ test('the Data node builds a query visually (no SQL) and it persists', async ({ 
   await page.goto('http://127.0.0.1:4180/workflows/new');
 
   await addStep(page, /^Data/);
-  await page.locator('.metis-node').first().click();
-  const inspector = page.locator('.inspector');
+  await editStep(page, page.locator('.metis-node').first());
+  const inspector = page.locator('.modal-fullscreen');
 
   // Switch from SQL to the visual builder; with no live database the table
   // falls back to a typed name.
@@ -68,7 +68,7 @@ test('the Data node builds a query visually (no SQL) and it persists', async ({ 
   await expect(page.locator('.toast-success')).toBeVisible();
 
   await page.reload();
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
   // Reopens in Build mode with the table + filter intact.
   await expect(inspector.locator('#data-table')).toHaveValue('orders');
   await expect(inspector.locator('.kv-row .kv-key').first()).toHaveValue('status');
@@ -90,7 +90,7 @@ test('picking a database connection saves the engine beside the connection id', 
   // A real connection, made the way a user makes one.
   await page.goto('http://127.0.0.1:4180/connectors');
   await page.locator('.conn-connect-btn').click();
-  const modal = page.locator('.modal');
+  const modal = page.locator('.modal:not(.modal-fullscreen)');
   await modal.getByRole('tab', { name: 'Database' }).click();
   await modal.locator('#add-name').fill('Own Postgres');
   await modal.locator('#add-engine').selectOption('postgres');
@@ -104,9 +104,9 @@ test('picking a database connection saves the engine beside the connection id', 
 
   await page.goto('http://127.0.0.1:4180/workflows/new');
   await addStep(page, /^Data/);
-  await page.locator('.metis-node').first().click();
+  await editStep(page, page.locator('.metis-node').first());
 
-  const picker = page.locator('.inspector .connector-picker #conn-conn');
+  const picker = page.locator('.modal-fullscreen .connector-picker #conn-conn');
   await picker.selectOption({ label: 'Own Postgres' });
   const connectionId = await picker.inputValue();
   expect(connectionId).not.toBe('');

@@ -88,6 +88,8 @@ export interface NativeRunTrace {
   };
   /** Null when the greeting contract is recognized but its state is not yet readable. */
   greeting?: NativeGreetingConversation | null;
+  /** Null means the supported approval could not be checked; absent means no pending approval. */
+  nativeApproval?: NativeApproval | null;
 }
 
 export interface NativePendingActivity {
@@ -103,6 +105,17 @@ export type NativeGreetingConversation =
   | { stage: 'completed'; greeting: string; reply: string; dialogue: string };
 
 export type NativeGreetingReplyResult = 'submitted' | 'not_found' | 'not_waiting' | 'not_confirmed';
+
+/** Only the allowlisted demo's review facts, never the native query payload. */
+export interface NativeApproval {
+  kind: 'model-lifecycle';
+  model?: string;
+  revision?: string;
+  waitingSince?: string;
+}
+
+export type NativeApprovalDecision = 'approved' | 'rejected';
+export type NativeApprovalResult = 'submitted' | 'not_found' | 'not_waiting' | 'unavailable';
 
 export interface NativeRunStep {
   id: string;
@@ -173,6 +186,10 @@ export interface ExecutionPort {
   nativeRunTrace?(workflowId: string, runId: string): Promise<NativeRunTrace | undefined>;
   /** Submit a reply to the supported greeting demo, not an arbitrary update or signal. */
   replyToNativeGreeting?(workflowId: string, runId: string, reply: string): Promise<NativeGreetingReplyResult>;
+  /** Read a known approval from a Visibility row without loading its history. */
+  nativeApproval?(run: TemporalExecutionSummary): Promise<NativeApproval | null | undefined>;
+  /** Map a decision to the known approval contract of the exact native run. */
+  decideNativeApproval?(workflowId: string, runId: string, decision: NativeApprovalDecision): Promise<NativeApprovalResult>;
   /** Stop only the specified, non-Metis run. Never follow a workflow ID to its latest run. */
   nativeRunAction?(
     action: NativeRunAction, workflowId: string, runId: string, reason?: string,

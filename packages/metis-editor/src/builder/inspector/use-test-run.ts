@@ -33,6 +33,23 @@ export type TestPhase = 'idle' | 'running' | 'done' | 'error';
 const POLL_LIMIT = 15;
 const POLL_MS = 600;
 
+function sampleExecution(node: WorkflowNode, sample: unknown): Pick<Parameters<typeof api.startExecution>[0], 'definition' | 'input'> {
+  const definition = { nodes: [node], edges: [] };
+  if (sample !== null && typeof sample === 'object' && !Array.isArray(sample)) {
+    return { definition, input: sample };
+  }
+  if (node.type !== 'code') throw new ApiError(400, 'Sample input must be a JSON object.');
+  if (sample === null) return { definition };
+  // The run API accepts only an object. A code node's input parameter also
+  // accepts scalar and array values; set it only on the temporary definition.
+  // Never place a template from past output in config where it would be resolved.
+  if (JSON.stringify(sample).includes('{{')) {
+    throw new ApiError(400, 'Sample values containing expressions must be passed in a JSON object.');
+  }
+  const config = { ...node.data.config, inputData: sample };
+  return { definition: { nodes: [{ ...node, data: { ...node.data, config } }], edges: [] } };
+}
+
 export interface TestRun {
   phase: TestPhase;
   status?: string;
@@ -52,12 +69,17 @@ export function useTestRun(node: WorkflowNode, save: () => Promise<string | unde
   const [nodeLog, setNodeLog] = useState<RunLog>();
   const [message, setMessage] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const active = useRef(false);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; clearTimeout(timer.current); };
+  }, []);
 
   const poll = async (executionId: string, tries: number): Promise<void> => {
     try {
       const detail = await api.execution(executionId);
+      if (!active.current) return;
       setStatus(detail.meta.status);
       const mine = detail.logs.filter((entry) => entry.nodeId === node.id);
       const last = mine[mine.length - 1];
@@ -68,6 +90,12 @@ export function useTestRun(node: WorkflowNode, save: () => Promise<string | unde
       }
     } catch {
       // An execution that is not visible yet just means keep waiting.
+    }
+    if (!active.current) return;
+    if (tries >= POLL_LIMIT) {
+      setPhase('error');
+      setMessage('Could not load this run.');
+      return;
     }
     timer.current = setTimeout(() => void poll(executionId, tries + 1), POLL_MS);
   };
@@ -88,17 +116,16 @@ export function useTestRun(node: WorkflowNode, save: () => Promise<string | unde
     }
     setPhase('running');
     try {
+      const sample = sampleExecution(node, parsed);
       const workflowId = await save();
+      if (!active.current) return;
       if (!workflowId) throw new ApiError(400, 'save the workflow first');
-      const started = await api.startExecution({
-        // This step ALONE, as a one-node graph - not the whole flow.
-        workflowId,
-        definition: { nodes: [node], edges: [] },
-        input: parsed,
-      });
+      const started = await api.startExecution({ workflowId, ...sample });
+      if (!active.current) return;
       setStatus(started.status ?? 'running');
       void poll(started.executionId, 0);
     } catch (cause) {
+      if (!active.current) return;
       setPhase('error');
       setMessage(cause instanceof ApiError ? cause.message : 'could not start the test run');
     }

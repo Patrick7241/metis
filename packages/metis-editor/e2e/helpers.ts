@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export const selectLanguage = async (page: Page, language: 'English' | '简体中文') => {
   await page.getByRole('button', { name: /^(Language:|语言：)/ }).click();
@@ -39,6 +39,7 @@ export const login = async (page: Page) => {
  * then pick the matching entry (the library closes once the node is added).
  */
 export const addStep = async (page: Page, label: RegExp) => {
+  await closeStep(page);
   await page.getByRole('button', { name: 'Add step' }).click();
   const lib = page.locator('.library');
   // Type to surface the step as a flat ranked result - it may otherwise sit in
@@ -47,6 +48,19 @@ export const addStep = async (page: Page, label: RegExp) => {
   await lib.getByLabel('Find a step').fill(term);
   await lib.getByRole('button', { name: label }).first().click();
 };
+
+export async function closeStep(page: Page) {
+  const close = page.locator('.modal-fullscreen').getByRole('button', { name: 'Back to canvas' });
+  if (await close.isVisible()) await close.click();
+}
+
+export async function editStep(page: Page, node: Locator = page.locator('.metis-node').first()) {
+  await closeStep(page);
+  await node.dblclick();
+  const editor = page.locator('.modal-fullscreen');
+  await expect(editor).toBeVisible();
+  return editor;
+}
 
 /**
  * Drive a code editor field through Monaco's MODEL, never the keyboard.

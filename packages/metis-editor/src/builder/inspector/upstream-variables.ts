@@ -27,6 +27,7 @@
 import type { CatalogueEntry, JsonSchema, WorkflowEdge, WorkflowNode } from '../../api.js';
 import type { Locale } from '../../i18n.js';
 import { stepDisplayName } from '../node-copy.js';
+import { declaredOutputFields, jsonTypeOf } from './sample-outputs.js';
 
 const MAX_DISTANCE = 12;
 
@@ -34,6 +35,7 @@ export interface UpstreamVariable {
   key: string;
   type?: string;
   reference: string;
+  preview?: string;
 }
 
 export interface UpstreamSource {
@@ -53,22 +55,6 @@ export function entryFor(catalogue: CatalogueEntry[], node: WorkflowNode): Catal
   return direct;
 }
 
-/** Manual output keys declared on the node instance (from a pasted sample). */
-function declaredFields(node: WorkflowNode): { key: string; type?: string }[] {
-  const outputs = node.data?.outputs;
-  if (!Array.isArray(outputs)) return [];
-  const fields: { key: string; type?: string }[] = [];
-  for (const spec of outputs) {
-    const rows = (spec as { manualData?: { key?: string; type?: string }[] })?.manualData;
-    for (const row of rows ?? []) {
-      if (row?.key && !fields.some((field) => field.key === row.key)) {
-        fields.push({ key: row.key, type: row.type });
-      }
-    }
-  }
-  return fields;
-}
-
 /** Property names a node type's outputSchema advertises. */
 function schemaFields(schema: JsonSchema | undefined): { key: string; type?: string }[] {
   return Object.entries(schema?.properties ?? {}).map(([key, property]) => ({
@@ -80,7 +66,7 @@ function schemaFields(schema: JsonSchema | undefined): { key: string; type?: str
 function variablesFor(node: WorkflowNode, entry: CatalogueEntry | undefined): UpstreamVariable[] {
   // Precedence: instance-declared outputs > catalogue schema > a generic
   // whole-payload chip so every upstream step always offers something.
-  const fields = declaredFields(node);
+  const fields = declaredOutputFields(node);
   const chosen = fields.length > 0 ? fields : schemaFields(entry?.outputSchema);
   if (chosen.length === 0) {
     return [{ key: 'data', reference: `{{${node.id}.data}}` }];
@@ -90,6 +76,29 @@ function variablesFor(node: WorkflowNode, entry: CatalogueEntry | undefined): Up
     type: field.type,
     reference: `{{${node.id}.data.${field.key}}}`,
   }));
+}
+
+/** Dotted paths match the runtime resolver. Do not advertise unsupported object keys. */
+export function withObservedVariables(source: UpstreamSource, output: unknown): UpstreamSource {
+  const variables: UpstreamVariable[] = [];
+  const visit = (value: unknown, prefix: string, depth: number) => {
+    if (!value || typeof value !== 'object' || depth >= 3) return;
+    // An array is addressable by index. A sample of its first item is enough
+    // to expose its shape without turning a long dataset into a field list.
+    const entries = Array.isArray(value) ? Object.entries(value.slice(0, 1)) : Object.entries(value);
+    for (const [part, child] of entries) {
+      if (variables.length >= 40) break;
+      if (!/^[a-z0-9_-]+$/i.test(part) || ['__proto__', 'prototype', 'constructor'].includes(part)) continue;
+      const key = prefix ? `${prefix}.${part}` : part;
+      const preview = child === null || typeof child !== 'object' ? JSON.stringify(child)?.slice(0, 100) : undefined;
+      variables.push({ key, type: jsonTypeOf(child), preview, reference: `{{${source.nodeId}.data.${key}}}` });
+      visit(child, key, depth + 1);
+    }
+  };
+  visit(output, '', 0);
+  const whole = { key: 'data', type: jsonTypeOf(output), reference: `{{${source.nodeId}.data}}` };
+  const distinct = new Map([...variables, ...source.variables, whole].reverse().map((variable) => [variable.reference, variable]));
+  return { ...source, variables: [...distinct.values()].reverse() };
 }
 
 export function collectUpstreamVariables(input: {

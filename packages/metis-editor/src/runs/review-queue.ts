@@ -25,7 +25,9 @@
  * it, and the request arrives over HTTP from a build that may not be this one.
  * This side therefore reads it defensively and shows only what it recognises.
  */
-import type { TemporalExecution, WaitingOn } from '../api.js';
+import type { WaitingOn } from '../api.js';
+import type { Translate } from '../i18n.js';
+import type { NativeApproval, TemporalExecution } from './temporal-api.js';
 
 /** Marks a park as one a person answers. Matched, never imported. */
 const APPROVAL_KIND = 'approval';
@@ -35,12 +37,10 @@ export interface ReviewField {
   value: string;
 }
 
-export interface ReviewItem {
+interface ReviewItemFacts {
   executionId: string;
   runId?: string;
   workflowName: string;
-  /** The signal the decision is posted back on (from the run, not guessed). */
-  signalType: string;
   title: string;
   fields: ReviewField[];
   /** The lowest role allowed to decide, when the step said so. */
@@ -53,11 +53,35 @@ export interface ReviewItem {
   until?: string;
   waitingSince?: string;
   parkSequence?: number;
+  unavailable?: boolean;
 }
+
+export type ReviewItem = ReviewItemFacts & (
+  | { native?: false; signalType: string }
+  | { native: true; runId: string; signalType?: never }
+);
 
 /** One park, not just one signal name: a refusal may raise the same request again. */
 export function reviewKey(item: ReviewItem): string {
+  if (item.native) return JSON.stringify(['native', item.executionId, item.runId]);
   return JSON.stringify([item.executionId, item.runId, item.signalType, item.parkSequence, item.until, item.waitingSince]);
+}
+
+export function nativeReviewItem(approval: NativeApproval, workflowId: string, runId: string, t: Translate): ReviewItem {
+  return {
+    native: true,
+    executionId: workflowId,
+    runId,
+    workflowName: workflowId,
+    title: t('Model configuration approval'),
+    fields: [
+      ...(approval.model ? [{ label: t('Model'), value: approval.model }] : []),
+      ...(approval.revision ? [{ label: t('Revision'), value: approval.revision }] : []),
+    ],
+    approverRole: 'admin',
+    escalated: false,
+    waitingSince: approval.waitingSince,
+  };
 }
 
 function asText(value: unknown): string {
@@ -98,8 +122,21 @@ function reviewOf(row: TemporalExecution): ReviewItem | undefined {
 }
 
 /** Every parked approval in the run list, the ones that have escalated first. */
-export function reviewQueue(rows: TemporalExecution[]): ReviewItem[] {
-  const items = rows.map(reviewOf).filter((item): item is ReviewItem => item !== undefined);
+export function reviewQueue(rows: TemporalExecution[], t?: Translate, previous: ReviewItem[] = []): ReviewItem[] {
+  const seenNative = new Map(previous.filter((item) => item.native).map((item) => [reviewKey(item), item]));
+  const items = rows.flatMap((row): ReviewItem[] => {
+    if (t && row.source === 'native' && row.status === 'running') {
+      if (row.nativeApproval?.kind === 'model-lifecycle') return [nativeReviewItem(row.nativeApproval, row.workflowId, row.runId, t)];
+      // A failed Query is not evidence the workflow applied the decision.
+      if (row.nativeApproval === null) {
+        const lastKnown = seenNative.get(JSON.stringify(['native', row.workflowId, row.runId]));
+        if (lastKnown) return [{ ...lastKnown, unavailable: true }];
+      }
+      return [];
+    }
+    const item = reviewOf(row);
+    return item ? [item] : [];
+  });
   return items.sort((a, b) => {
     if (a.escalated !== b.escalated) return a.escalated ? -1 : 1;
     return (a.waitingSince ?? '').localeCompare(b.waitingSince ?? '');

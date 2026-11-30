@@ -24,10 +24,11 @@
  * bounds off .metis-node itself, and making that element a flex container drops
  * the edges on load, so the node element stays a plain block.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
 import { useI18n } from '../i18n.js';
+import { useFlow } from '../flow-store.js';
 import { hasInput, nodeIcon, outputPorts } from './node-visual.js';
 
 export interface MetisNodeData extends Record<string, unknown> {
@@ -44,6 +45,7 @@ export interface MetisNodeData extends Record<string, unknown> {
    *  reason that run recorded, absent on a run from before it was carried. */
   runDegraded?: { why?: string };
   onAddAfter?: (nodeId: string, sourceHandle?: string) => void;
+  onOpenNode?: (nodeId: string) => void;
 }
 
 /** The routing chip: filled = cloud, outlined + A = automatic, cloud-off =
@@ -100,6 +102,7 @@ export function MetisNode(props: NodeProps) {
   const state = data.runStatus;
   const subtitle = data.typeLabel === data.label ? t(CATEGORY_LABELS[category]) : data.typeLabel ?? data.nodeType;
   const ports = outputPorts(data.nodeType, data.config, t);
+  const [branchesOpen, setBranchesOpen] = useState(false);
   // A switch's branch handles are config-driven: when the set changes, React
   // Flow has cached the old handle bounds and must remeasure or the edges float.
   const portSignature = ports.map((port) => port.id ?? 'out').join(',');
@@ -152,21 +155,39 @@ export function MetisNode(props: NodeProps) {
           ),
       )}
 
-      {/* Single-output nodes get a hover "+" to add the next step inline. */}
-      {ports.length === 1 && data.onAddAfter && (
+      {data.onOpenNode && <button type="button" className="fnode-edit nodrag" aria-label={t('Edit step')}
+        title={t('Edit step')} onClick={(event) => { event.stopPropagation(); data.onOpenNode?.(props.id); }}>
+        <Icon name="pencil" size={14} />
+      </button>}
+
+      {data.onAddAfter && ports.length > 0 && (
         <button
           type="button"
           className="fnode-plus nodrag"
           aria-label={t('Add a step after this one')}
+          aria-expanded={ports.length > 1 ? branchesOpen && props.selected : undefined}
           title={t('Add step')}
           onClick={(event) => {
             event.stopPropagation();
-            data.onAddAfter?.(props.id);
+            if (ports.length === 1) data.onAddAfter?.(props.id, ports[0]?.id);
+            else {
+              useFlow.getState().select(props.id);
+              setBranchesOpen(!props.selected || !branchesOpen);
+            }
           }}
         >
           <Icon name="plus" size={13} />
         </button>
       )}
+      {branchesOpen && props.selected && ports.length > 1 && <div className="fnode-branches nodrag nopan" role="group"
+        aria-label={t('Choose an output branch')} onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => { if (event.key === 'Escape') { setBranchesOpen(false); event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.fnode-plus')?.focus(); } }}>
+        {ports.map((port) => <button type="button" className="btn btn-sm btn-quiet" key={port.id}
+          aria-label={t('Add a step to {branch}', { branch: port.label ?? port.id ?? '' })}
+          onClick={(event) => { event.stopPropagation(); setBranchesOpen(false); data.onAddAfter?.(props.id, port.id); }}>
+          {port.label ?? port.id}
+        </button>)}
+      </div>}
     </div>
   );
 }

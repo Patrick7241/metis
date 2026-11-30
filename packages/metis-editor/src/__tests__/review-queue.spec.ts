@@ -15,6 +15,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { mayDecide, reviewKey, reviewQueue } from '../runs/review-queue.js';
+import { translator } from '../i18n.js';
 import { addableEntries, isLockedCapability } from '../builder/palette-entries.js';
 import type { CatalogueEntry, TemporalExecution, WaitingOn } from '../api.js';
 
@@ -42,6 +43,23 @@ const approval = (title: string, extra: Record<string, unknown> = {}): WaitingOn
 });
 
 describe('reviewQueue', () => {
+  it('lists integrated native runs by exact run ID and retains them when the query is temporarily unavailable', () => {
+    const t = translator('en');
+    const native: TemporalExecution = {
+      ...run('native'), type: 'ModelLifecycle', source: 'native',
+      nativeApproval: { kind: 'model-lifecycle', model: 'demo-model', revision: 'v2' },
+    };
+    const items = reviewQueue([native, { ...native, runId: 'different-run' }, run('internal', approval('Internal'))], t);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ native: true, title: 'Model configuration approval', fields: [{ label: 'Model', value: 'demo-model' }, { label: 'Revision', value: 'v2' }] });
+    expect(new Set(items.map(reviewKey)).size).toBe(3);
+    expect(mayDecide(items[0]!, 'editor')).toBe(false);
+    expect(mayDecide(items[0]!, 'admin')).toBe(true);
+    expect(reviewQueue([{ ...native, nativeApproval: null }], t, items)).toEqual([{ ...items[0], unavailable: true }]);
+    expect(reviewQueue([{ ...native, nativeApproval: undefined }], t, items)).toEqual([]);
+    expect(reviewQueue([{ ...native, status: 'completed' }], t, items)).toEqual([]);
+  });
+
   it('shows a parked approval with the values a person needs to decide', () => {
     const [item] = reviewQueue([run('exec-1', approval('Refund order 4182'))]);
     expect(item).toMatchObject({

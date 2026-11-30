@@ -130,15 +130,17 @@ export function Palette({
   open,
   onClose,
   fromNodeId,
+  fromHandle,
 }: {
   catalogue: CatalogueEntry[];
   open: boolean;
   onClose: () => void;
   fromNodeId?: string;
+  fromHandle?: string;
 }) {
   const { locale, t } = useI18n();
   const flow = useFlow();
-  const { screenToFlowPosition, setCenter, getZoom } = useReactFlow();
+  const { screenToFlowPosition, flowToScreenPosition, getViewport, setViewport } = useReactFlow();
   const [query, setQuery] = useState('');
   // The cloud standing drives the uplift affordances; 'disabled' (the kill
   // switch) renders the palette exactly as the open build always has.
@@ -162,8 +164,8 @@ export function Palette({
   }, [open, onClose]);
 
   const ready = useMemo(
-    () => addableEntries(catalogue, uplift.capabilities),
-    [catalogue, uplift.capabilities],
+    () => addableEntries(catalogue, uplift.capabilities).filter((entry) => !fromNodeId || entry.category !== 'trigger'),
+    [catalogue, uplift.capabilities, fromNodeId],
   );
 
   const searching = query.trim() !== '';
@@ -233,7 +235,12 @@ export function Palette({
   // node, else in the middle of what the user is currently looking at.
   const positionFor = (): { x: number; y: number } => {
     const from = fromNodeId ? flow.nodes.find((node) => node.id === fromNodeId) : undefined;
-    if (from?.position) return { x: from.position.x + 320, y: from.position.y };
+    if (from?.position) {
+      const x = from.position.x + 320;
+      let y = from.position.y;
+      while (flow.nodes.some((node) => node.position && Math.abs(node.position.x - x) < 260 && Math.abs(node.position.y - y) < 86)) y += 108;
+      return { x, y };
+    }
     const placed = flow.nodes.filter((node) => node.position);
     if (placed.length > 0) {
       const rightmost = placed.reduce((a, b) => (a.position!.x >= b.position!.x ? a : b));
@@ -258,21 +265,17 @@ export function Palette({
       config: defaultsFor(entry.configSchema),
       position: target,
     });
-    if (fromNodeId) flow.connect({ source: fromNodeId, target: id, sourceHandle: null });
+    if (fromNodeId) flow.connect({ source: fromNodeId, target: id, sourceHandle: fromHandle ?? null });
     onClose();
-    // Pan so the new step is visible - and clear of the inspector panel, which
-    // floats over the right of the canvas when a node is selected. Keep the
-    // current zoom; two frames so the node has mounted before we move.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const zoom = getZoom();
-        const inspectorClearance = flow.selectedNodeId ? 540 : 0;
-        setCenter(target.x + 120 + inspectorClearance / 2 / zoom, target.y + 28, {
-          zoom,
-          duration: 250,
-        });
-      }),
-    );
+    // Leave a visible addition where it landed. Reveal an offscreen one with
+    // the smallest pan instead of re-centering the whole graph.
+    const rect = document.querySelector('.builder-canvas')?.getBoundingClientRect();
+    if (!rect) return;
+    const { x, y, zoom } = getViewport();
+    const { x: left, y: top } = flowToScreenPosition(target);
+    const dx = Math.max(rect.left + 12 - left, Math.min(0, rect.right - 12 - (left + 240 * zoom)));
+    const dy = Math.max(rect.top + 12 - top, Math.min(0, rect.bottom - 12 - (top + 56 * zoom)));
+    if (dx || dy) void setViewport({ x: x + dx, y: y + dy, zoom });
   };
 
   const renderItem = (entry: CatalogueEntry, keyPrefix = '') => {

@@ -138,22 +138,3 @@ function updateStep(steps: Map<string, NativeRunStep>, event: HistoryEvent): voi
   else step.state = 'terminated';
   step.events?.push(recorded(event, timedOut != null ? 'timed_out' : step.state));
 }
-
-/** Only expose two known business states from the local demo's query, never its result data. */
-export async function readModelLifecycleStep(
-  description: { type: string; taskQueue: string; status: { name: string } },
-  readStatus: () => Promise<unknown>,
-): Promise<NativeRunStep | undefined> {
-  if (description.type !== 'ModelLifecycle' || description.taskQueue !== 'model-lifecycle-demo' || description.status.name !== 'RUNNING') {
-    return undefined;
-  }
-  const state = await readStatus();
-  if (!state || typeof state !== 'object' || !('stage' in state)) return undefined;
-  if (state.stage === 'awaiting_approval') {
-    return { id: 'business-approval', label: 'Waiting for approval', state: 'waiting', kind: 'business' };
-  }
-  if (state.stage === 'awaiting_offline_confirmation') {
-    return { id: 'business-offline', label: 'Waiting for retirement confirmation', state: 'waiting', kind: 'business' };
-  }
-  return undefined;
-}

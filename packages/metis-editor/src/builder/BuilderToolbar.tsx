@@ -15,13 +15,12 @@
  */
 import { Link } from 'react-router';
 import { useFlow } from '../flow-store.js';
-import { statusText, useI18n } from '../i18n.js';
+import { useI18n } from '../i18n.js';
 import { useTheme } from '../theme.js';
 import { useUplift } from '../uplift-store.js';
 import { Icon } from '../ui/Icon.js';
 import { LanguageSwitch } from '../ui/LanguageSwitch.js';
 import { BackToWorkflows } from './BuilderResources.js';
-import { needsRunStatus, type ManualRun } from './use-canvas-run.js';
 
 export type BuilderAction = 'save' | 'run' | 'publish';
 
@@ -66,44 +65,26 @@ export function BuilderToolbar({ action, watching, hasApiStart, onVersions, onCl
       <button type="button" className="btn" disabled={Boolean(action)} onClick={onSave}>
         <Icon name="save" size={14} /> {t(action === 'save' ? 'Saving' : 'Save draft')}
       </button>
-      {!hasApiStart && <button type="button" className="btn btn-soft" disabled={runDisabled} onClick={onRun}>
+      {!hasApiStart && <button type="button" className="btn btn-primary" disabled={runDisabled} onClick={onRun}
+        aria-keyshortcuts="Control+Enter Meta+Enter" title={`${t('Run')} · Ctrl/⌘ + Enter`}>
         <Icon name="play" size={14} /> {t(action === 'run' || watching ? 'Running...' : 'Run')}
       </button>}
-      <button type="button" className="btn btn-primary" disabled={runDisabled} onClick={onPublish}>
+      <button type="button" className={`btn${hasApiStart ? ' btn-primary' : ''}`} disabled={runDisabled} onClick={onPublish}>
         <Icon name={hasApiStart ? 'plug' : 'send'} size={14} /> {t(action === 'publish' ? 'Publishing...' : idlePublishLabel)}
       </button>
     </div>
   </div>;
 }
 
-export function BuilderFeedback({ dirty, saved, error, run, origin, onClear }: {
+export function BuilderFeedback({ dirty, saved, error }: {
   dirty: boolean;
   saved: boolean;
   error?: string;
-  run?: ManualRun;
-  origin: { from: string };
-  onClear(): void;
 }) {
   const { t } = useI18n();
-  if (!dirty && !saved && !error && !run) return null;
   return <div className="b-feedback">
     {dirty && <span className="dirty-hint">{t('Unsaved changes')}</span>}
     {saved && !dirty && <span className="saved-hint">{t('Saved')}</span>}
     {error && <p role="alert" className="run-error">{error}</p>}
-    {run && <RunFeedback run={run} origin={origin} onClear={onClear} />}
-  </div>;
-}
-
-function RunFeedback({ run, origin, onClear }: { run: ManualRun; origin: { from: string }; onClear(): void }) {
-  const { t } = useI18n();
-  let label = t('Run started');
-  if (run.status) label = t('Manual run: {status}', { status: statusText(run.status, t) });
-  if (!run.watching && needsRunStatus(run.status)) label = t('Status checks paused. Open the run for its latest status.');
-  return <div className="b-run-watch">
-    <span role="status">{label}</span>
-    <Link className="btn btn-sm" to={`/executions/${encodeURIComponent(run.executionId)}`} state={origin}>{t('Run detail')}</Link>
-    {!run.watching && <button type="button" className="btn btn-icon btn-sm" aria-label={t('Dismiss run status')} onClick={onClear}>
-      <Icon name="x" size={14} />
-    </button>}
   </div>;
 }
