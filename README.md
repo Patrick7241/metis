@@ -1,5 +1,12 @@
 # Metis
 
+**English** | [简体中文](./README.zh-CN.md)
+
+This repository is a modified fork of the open-source
+[Metis project (`mindlynx-ai/metis`)](https://github.com/mindlynx-ai/metis),
+not the upstream repository. The quickstarts below use this fork's `workbench`
+branch.
+
 Metis is an open-source workflow engine. You draw a flow of steps, run it, and
 watch every step as it happens. Under the hood it is durable: powered by
 [Temporal](https://temporal.io), a workflow survives crashes, restarts and long
@@ -12,6 +19,15 @@ machine, and needs no cloud account and no AWS.
 - SQLite by default, Postgres when you want it, both through one data gateway.
 - A CLI that downloads and manages the Temporal dev server for you on macOS,
   Linux and Windows, or attaches to a Temporal you already run.
+
+## What's different in this fork
+
+- The console and workflow builder support English and Simplified Chinese.
+- The builder has a dedicated step editor, single-step testing, and a run data
+  panel that lets you inspect results without leaving the canvas.
+- The operations console can inspect native Temporal runs, request cancellation
+  or termination, and surface approvals for explicitly integrated workflows.
+  See the [Temporal coverage matrix](./docs/temporal-coverage.md) for details.
 
 ## Prerequisites
 
@@ -69,15 +85,17 @@ See [Bring your own Temporal](#bring-your-own-temporal).
 
 ## Quickstart: docker compose (the hero path)
 
-You need Docker. From the repository root:
+Clone this fork using the command in the next section. With Docker installed,
+run from the repository root:
 
 ```
 docker compose -f compose/docker-compose.yml up --build
 ```
 
-Open http://localhost:3000, sign in, and build your first workflow. The stack is
-two containers, the official Temporal image and the Metis image, with SQLite in
-a mounted volume so your work persists across restarts.
+Open http://localhost:3000 and sign in with the local demo credentials
+(`admin` / `metis`). The Temporal Web UI is at http://localhost:8233. The stack
+runs the official Temporal image and a Metis image built from this checkout,
+with SQLite in a mounted volume so your work persists across restarts.
 
 Both published ports are bound to `127.0.0.1`, so the editor and API are reachable
 from your machine and not from the rest of your network. The compose stack also
@@ -91,8 +109,10 @@ choose.
 ## Quickstart: from source (the developer loop)
 
 ```
-git clone https://github.com/mindlynx-ai/metis.git && cd metis
-npm ci && npm run build
+git clone --branch workbench https://github.com/Patrick7241/metis.git
+cd metis
+npm ci
+npm run build
 node packages/metis-cli/dist/bin.js init   # scaffold a project and a sample workflow
 ```
 
@@ -137,11 +157,8 @@ fills it in, so npx finds it without a global install.
 If `npx metis` does not resolve for you, the long form always works and needs
 nothing set up. On Windows both work in cmd.exe and PowerShell alike.
 
-> **The npx-from-the-registry route is not live yet.** Once the packages reach
-> npm the two commands above become `npx @mindlynx/metis-cli init` and
-> `npx @mindlynx/metis-cli up`, with `npx @mindlynx/metis-cli run hello` to run
-> one workflow. Today those return a 404: nothing under `@mindlynx` is
-> published. Use the source path.
+> The `@mindlynx/metis-cli` package name belongs to upstream. To run this fork,
+> use the source or Docker Compose quickstart rather than an npm registry package.
 
 ## Bring your own Temporal
 
@@ -235,15 +252,14 @@ reason your workflows are reliable.
 
 ## Your first workflow (no Temporal knowledge needed)
 
-1. Run `metis up` and open http://localhost:3000.
-2. Sign in as `admin` with your `METIS_ADMIN_SECRET`.
-3. Click **Create your first workflow**.
-4. From the left rail, add a **Webhook Start** trigger, then a **Code** step.
-5. Click the code step and, in the panel on the right, set its code to
-   `return { message: 'hello from metis' };`, then **Save**.
-6. Drag from the trigger's right dot to the code step's left dot to connect them.
-7. Click **Run**. You land on the run viewer and watch the run turn green, with
-   the code step's result shown beneath it.
+1. Start Metis using either quickstart above and open http://localhost:3000.
+2. Sign in as `admin`, then go to **Workflows → New workflow**.
+3. Use **Add step** to add a **Webhook Start** trigger and a **Code** step.
+4. Double-click the code step, enter `return { message: 'hello from metis' };`,
+   then choose **Back to canvas**.
+5. Drag from the trigger's right dot to the code step's left dot to connect them.
+6. Click **Run** to save and run the draft without publishing it. The code
+   step's output appears in the builder's **Run data** panel.
 
 That is a durable workflow. Add an HTTP step, a Postgres query or a branch, and
 the same Run button carries it through.
@@ -444,6 +460,8 @@ Metis is the open core. Memory, agents, approvals, analytics and multi-tenant
 teams are Helix capabilities that attach to the same engine through the same
 ports and the plugin boundary; a workflow you build in Metis runs unchanged as
 you climb. The palette shows these as locked cards so you can see the path.
+The native Temporal approval integrations described above are separate from
+the Helix Approval node in the builder.
 
 ## AI tools (MCP)
 
@@ -458,9 +476,10 @@ npm ci
 npm run dev           # editor on :4180, API on :4181 - no Temporal, no Docker
 npx playwright install chromium   # once, before the first e2e run
 npm run typecheck     # workspace-wide types
-npm run lint          # eslint, style and header checks
+npm run lint          # eslint and style checks
+npm run check:headers # licence headers
 npm test              # unit and integration suites (Vitest)
-npm run gates         # the six release gates
+npm run gates         # release gates
 npm run e2e           # editor end-to-end (Playwright)
 ```
 
@@ -475,9 +494,17 @@ rather than a `postinstall`: everybody installing the workspace would pay for it
 and almost nobody runs the e2e suite on their first afternoon.
 
 The data-gateway conformance suite runs against SQLite always and Postgres when
-`PG_URL` is set. The browser-driven full run and the real Temporal boot are
-gated behind `METIS_E2E=1`.
+`PG_URL` is set. Use `npm run e2e:full` for the browser suite that boots a real
+Temporal runtime. Set `METIS_E2E=1` when running `npm run test:cli-e2e` to enable
+the CLI tests that use a real Temporal server.
+
+## Documentation
+
+- [Architecture](./docs/architecture.md) and [node reference](./docs/nodes/README.md)
+- [Connector guide](./docs/connectors.md) and [Temporal coverage](./docs/temporal-coverage.md)
+- [Contributing](./CONTRIBUTING.md) and [running tests](./docs/running-tests.md)
 
 ## Licence
 
-Apache-2.0. See [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE).
+This fork retains Metis's Apache-2.0 licence and the original attribution to
+Seillen Ltd. See [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE).

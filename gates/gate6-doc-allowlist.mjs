@@ -32,6 +32,7 @@ import { execFileSync } from 'node:child_process';
 
 const ALLOWED = new Set([
   'README.md',
+  'README.zh-CN.md',
   'CONTRIBUTING.md',
   'CODE_OF_CONDUCT.md',
   'SECURITY.md',
@@ -46,6 +47,7 @@ const ALLOWED = new Set([
   'docs/temporal-coverage.md',
   'docs/pricing.md',
   'deploy/aws/README.md',
+  'examples/native-greeting/README.md',
 ]);
 
 const ALLOWED_PATTERNS = [
